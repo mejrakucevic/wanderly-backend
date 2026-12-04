@@ -29,5 +29,14 @@ for (const table of tables) {
   }
   lines.push('        Relationships: [];', '      };');
 }
-lines.push('    };', '    Views: { [_ in never]: never };', '    Functions: { [_ in never]: never };', '    Enums: { [_ in never]: never };', '    CompositeTypes: { [_ in never]: never };', '  };', '};', '');
+// Database functions called with db.rpc(); see supabase/schema/functions.json. 'text?' can be null.
+const functions = JSON.parse(await readFile(new URL('../supabase/schema/functions.json', import.meta.url), 'utf8'));
+const typeOf = (sqlType) => `${types[sqlType.replace(/\?$/, '')]}${sqlType.endsWith('?') ? ' | null' : ''}`;
+const fields = (record) => Object.entries(record).map(([name, type]) => `${name}: ${typeOf(type)}`).join('; ');
+lines.push('    };', '    Views: { [_ in never]: never };', '    Functions: {');
+for (const fn of functions) {
+  const returns = typeof fn.returns === 'string' ? `${typeOf(fn.returns)}${fn.nullable ? ' | null' : ''}` : `{ ${fields(fn.returns)} }[]`;
+  lines.push(`      ${fn.name}: { Args: { ${fields(fn.args)} }; Returns: ${returns} };`);
+}
+lines.push('    };', '    Enums: { [_ in never]: never };', '    CompositeTypes: { [_ in never]: never };', '  };', '};', '');
 await writeFile(new URL('../src/types/database.ts', import.meta.url), lines.join('\n'));

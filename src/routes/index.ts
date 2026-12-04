@@ -7,6 +7,7 @@ import { authRoutes } from './auth.routes.js';
 import countryRoutes from './country.routes.js';
 import diaryRoutes from './diary.routes.js';
 import expenseRoutes from './expense.routes.js';
+import inviteRoutes from './invite.routes.js';
 import profileRoutes from './profile.routes.js';
 import tripRoutes from './trip.routes.js';
 
@@ -23,6 +24,7 @@ export function apiRoutes(createDb: CreateDb) {
   router.use('/diary-entries', diaryRoutes);
   router.use('/activities', activityRoutes);
   router.use('/expenses', expenseRoutes);
+  router.use('/invites', inviteRoutes);
   router.use('/countries', countryRoutes);
   router.use('/profile', profileRoutes);
   return router;

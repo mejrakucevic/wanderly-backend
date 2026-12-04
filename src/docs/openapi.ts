@@ -4,6 +4,7 @@ import { login, register } from '../validators/auth.validator.js';
 import { createCountry, updateCountry } from '../validators/country.validator.js';
 import { createDiary, updateDiary } from '../validators/diary.validator.js';
 import { createExpense, updateExpense } from '../validators/expense.validator.js';
+import { createInvite, updateMember } from '../validators/member.validator.js';
 import { updateProfile } from '../validators/profile.validator.js';
 import { createTrip, updateTrip } from '../validators/trip.validator.js';
 
@@ -29,6 +30,9 @@ const errors = {
   401: errorResponse('Missing or invalid token'),
 };
 const idParameter = { name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } };
+const userIdParameter = { name: 'userId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } };
+const inviteIdParameter = { name: 'inviteId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } };
+const tokenParameter = { name: 'token', in: 'path', required: true, schema: { type: 'string', pattern: '^[A-Za-z0-9_-]{43}$' }, description: 'The token from the invite link' };
 const pageParameters = [
   { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
   { name: 'offset', in: 'query', schema: { type: 'integer', minimum: 0, default: 0 } },
@@ -70,7 +74,7 @@ export const openApiDocument = {
     description: 'Travel planner and journal API. Use a test account: run Login, copy session.access_token, click Authorize and paste it.',
   },
   servers: [{ url: '/', description: 'This server' }],
-  tags: ['Health', 'Auth', 'Profile', 'Trips', 'Trip plan', 'Spending', 'Diary', 'Countries'].map((name) => ({ name })),
+  tags: ['Health', 'Auth', 'Profile', 'Trips', 'Trip plan', 'Spending', 'Diary', 'Countries', 'Sharing'].map((name) => ({ name })),
   security: [{ bearerAuth: [] }],
   components: {
     securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } },
@@ -100,6 +104,32 @@ export const openApiDocument = {
     },
     '/api/me': {
       get: { tags: ['Auth'], summary: 'Current user from the token', responses: { 200: ok('User ID and email'), 401: errors[401] } },
+    },
+    '/api/trips/{id}/members': {
+      parameters: [idParameter],
+      get: { tags: ['Sharing'], summary: 'Everyone in the trip with email and role, owner first (any member)', responses: { 200: ok('[{ user_id, email, role, joined_at }]'), ...errors, 404: errorResponse('Trip not found') } },
+    },
+    '/api/trips/{id}/members/{userId}': {
+      parameters: [idParameter, userIdParameter],
+      patch: { tags: ['Sharing'], summary: 'Change a member\'s role (owner only)', requestBody: body(updateMember), responses: { 200: ok('{ user_id, role }'), ...errors, 403: errorResponse('Not the owner'), 404: errorResponse('Member not found') } },
+      delete: { tags: ['Sharing'], summary: 'Remove a member (owner), or leave the trip with your own user ID', responses: { 204: { description: 'Removed' }, ...errors, 403: errorResponse('Only the owner removes others'), 404: errorResponse('Member not found') } },
+    },
+    '/api/trips/{id}/invites': {
+      parameters: [idParameter],
+      get: { tags: ['Sharing'], summary: 'Invite links that have not expired, without tokens (owner only)', responses: { 200: ok('Array of invites'), ...errors, 403: errorResponse('Not the owner') } },
+      post: { tags: ['Sharing'], summary: 'Create an invite link (owner only); the token is returned once', requestBody: body(createInvite), responses: { 201: ok('Invite with token'), ...errors, 403: errorResponse('Not the owner'), 404: errorResponse('Trip not found') } },
+    },
+    '/api/trips/{id}/invites/{inviteId}': {
+      parameters: [idParameter, inviteIdParameter],
+      delete: { tags: ['Sharing'], summary: 'Revoke an invite link (owner only)', responses: { 204: { description: 'Revoked' }, ...errors, 404: errorResponse('Invite not found') } },
+    },
+    '/api/invites/{token}': {
+      parameters: [tokenParameter],
+      get: { tags: ['Sharing'], summary: 'Preview an invite: trip, role, already_member', responses: { 200: ok('{ trip, role, expires_at, already_member }'), 400: errors[400], 401: errors[401], 404: errorResponse('Invalid or expired link') } },
+    },
+    '/api/invites/{token}/accept': {
+      parameters: [tokenParameter],
+      post: { tags: ['Sharing'], summary: 'Join the trip; someone already in it keeps their role', responses: { 200: ok('The trip with your role'), 400: errors[400], 401: errors[401], 404: errorResponse('Invalid, used up or expired link') } },
     },
     '/api/profile': {
       get: { tags: ['Profile'], summary: 'Get my profile', responses: { 200: ok('Profile'), 401: errors[401] } },

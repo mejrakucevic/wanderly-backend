@@ -579,5 +579,103 @@
         "data_type":  "timestamp with time zone",
         "is_nullable":  "NO",
         "column_default":  "now()"
+    },
+    {
+        "table_name":  "diary_entries",
+        "column_name":  "visibility",
+        "data_type":  "text",
+        "is_nullable":  "NO",
+        "column_default":  "'private'::text"
+    },
+    {
+        "table_name":  "trip_members",
+        "column_name":  "trip_id",
+        "data_type":  "uuid",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "trip_members",
+        "column_name":  "user_id",
+        "data_type":  "uuid",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "trip_members",
+        "column_name":  "role",
+        "data_type":  "text",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "trip_members",
+        "column_name":  "created_at",
+        "data_type":  "timestamp with time zone",
+        "is_nullable":  "NO",
+        "column_default":  "now()"
+    },
+    {
+        "table_name":  "trip_invites",
+        "column_name":  "id",
+        "data_type":  "uuid",
+        "is_nullable":  "NO",
+        "column_default":  "gen_random_uuid()"
+    },
+    {
+        "table_name":  "trip_invites",
+        "column_name":  "trip_id",
+        "data_type":  "uuid",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "trip_invites",
+        "column_name":  "token_hash",
+        "data_type":  "text",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "trip_invites",
+        "column_name":  "role",
+        "data_type":  "text",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "trip_invites",
+        "column_name":  "max_uses",
+        "data_type":  "integer",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
+        "table_name":  "trip_invites",
+        "column_name":  "uses",
+        "data_type":  "integer",
+        "is_nullable":  "NO",
+        "column_default":  "0"
+    },
+    {
+        "table_name":  "trip_invites",
+        "column_name":  "expires_at",
+        "data_type":  "timestamp with time zone",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "trip_invites",
+        "column_name":  "created_by",
+        "data_type":  "uuid",
+        "is_nullable":  "NO",
+        "column_default":  "auth.uid()"
+    },
+    {
+        "table_name":  "trip_invites",
+        "column_name":  "created_at",
+        "data_type":  "timestamp with time zone",
+        "is_nullable":  "NO",
+        "column_default":  "now()"
     }
 ]

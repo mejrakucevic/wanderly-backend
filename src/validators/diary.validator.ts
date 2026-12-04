@@ -7,6 +7,8 @@ export const createDiary = z.strictObject({
   title,
   content: z.string().max(50000).optional(),
   entry_date: date.optional(),
+  // private (default): only you. trip: everyone in the trip.
+  visibility: z.enum(['private', 'trip']).optional(),
 });
 export const updateDiary = createDiary.partial().refine(notEmpty, NOT_EMPTY_MESSAGE);
 export type CreateDiary = z.infer<typeof createDiary>;
