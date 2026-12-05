@@ -129,10 +129,12 @@ grant select, update, delete on public.trip_members to authenticated;
 grant select, insert, delete on public.trip_invites to authenticated;
 
 -- Trips: members can read; only the owner changes or deletes (the existing "own" policies).
+-- The user_id check must stay in the policy: when a trip is created (insert ... returning), the
+-- new row is not yet visible to has_trip_role(), so without it the owner could not create trips.
 drop policy if exists "own select" on public.trips;
 drop policy if exists "members select" on public.trips;
 create policy "members select" on public.trips for select to authenticated
-  using (public.has_trip_role(id, 'viewer'));
+  using (user_id = (select auth.uid()) or public.has_trip_role(id, 'viewer'));
 
 -- Plan items and expenses: every member reads, editors and the owner write.
 do $$
