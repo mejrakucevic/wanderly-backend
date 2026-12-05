@@ -10,5 +10,6 @@ export function throwIfDbError(error: PostgrestError | null) {
     throw new ApiError(400, 'The record does not satisfy the database rules.');
   }
   if (error.code === '42501') throw new ApiError(403, 'You do not have permission to perform this action.');
+  if (error.code === 'P0002') throw new ApiError(404, 'Not found.'); // raised by our database functions
   throw new ApiError(502, 'The database request failed.');
 }

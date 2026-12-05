@@ -1,0 +1,56 @@
+[
+  {
+    "name": "trip_role",
+    "args": {
+      "p_trip_id": "uuid"
+    },
+    "returns": "text",
+    "nullable": true
+  },
+  {
+    "name": "has_trip_role",
+    "args": {
+      "p_trip_id": "uuid",
+      "p_minimum": "text"
+    },
+    "returns": "boolean"
+  },
+  {
+    "name": "list_trip_members",
+    "args": {
+      "p_trip_id": "uuid"
+    },
+    "returns": {
+      "user_id": "uuid",
+      "email": "text?",
+      "role": "text",
+      "joined_at": "timestamp with time zone"
+    }
+  },
+  {
+    "name": "preview_trip_invite",
+    "args": {
+      "p_token_hash": "text"
+    },
+    "returns": {
+      "trip_id": "uuid",
+      "title": "text",
+      "destination": "text",
+      "start_date": "date",
+      "end_date": "date",
+      "role": "text",
+      "expires_at": "timestamp with time zone",
+      "already_member": "boolean"
+    }
+  },
+  {
+    "name": "accept_trip_invite",
+    "args": {
+      "p_token_hash": "text"
+    },
+    "returns": {
+      "trip_id": "uuid",
+      "role": "text"
+    }
+  }
+]

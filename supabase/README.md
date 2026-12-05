@@ -4,6 +4,7 @@ This folder belongs to the Node backend repository. It describes the nine tables
 
 - `schema/columns.json`: supplied column names, types, nullability and defaults.
 - `schema/policies.json`: supplied ownership policies.
+- `schema/functions.json`: database functions the API calls with `db.rpc()`, with their arguments and results; used to generate their types.
 - `inspect-schema.sql`: read-only inspection of RLS flags, constraints, triggers, table grants and storage policies.
 
 ## Verified hosted schema (2026-11-22)

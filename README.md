@@ -58,35 +58,62 @@ Except for `/api/auth/register` and `/api/auth/login`, all `/api` endpoints requ
 | POST | `/api/auth/login` | Sign in: `{ email, password }`; returns `user` and `session.access_token` |
 | POST | `/api/auth/logout` | End the current session |
 | GET | `/api/me` | Current verified user ID and email |
-| GET | `/api/trips?limit=20&offset=0` | List owned trips |
-| GET | `/api/trips/:id` | Get owned trip |
+| GET | `/api/trips?limit=20&offset=0` | Trips I own or am a member of; each has my `role` (owner, editor, viewer) |
+| GET | `/api/trips/:id` | Get a trip I am in, with my `role` |
 | POST | `/api/trips` | Create a trip; server supplies owner |
-| PATCH | `/api/trips/:id` | Update allowed trip fields |
-| DELETE | `/api/trips/:id` | Delete owned trip |
-| GET | `/api/diary-entries?trip_id=UUID&limit=20&offset=0` | List owned diary entries; trip filter optional |
-| GET | `/api/diary-entries/:id` | Get owned diary entry |
-| POST | `/api/diary-entries` | Create entry referencing an owned trip |
+| PATCH | `/api/trips/:id` | Update allowed trip fields (owner only) |
+| DELETE | `/api/trips/:id` | Delete a trip with its members, invites, plan, spending and diary (owner only) |
+| GET | `/api/diary-entries?trip_id=UUID&limit=20&offset=0` | My diary entries plus entries other members shared with the trip; trip filter optional |
+| GET | `/api/diary-entries/:id` | Get my entry, or one shared with a trip I am in |
+| POST | `/api/diary-entries` | Create an entry in a trip I am in (viewers too); `visibility`: `private` (default) or `trip` |
 | PATCH | `/api/diary-entries/:id` | Update owned entry |
 | DELETE | `/api/diary-entries/:id` | Delete owned entry |
 | GET | `/api/profile` | Own profile, or null if absent |
 | PATCH | `/api/profile` | Insert/update own profile |
-| GET | `/api/activities?trip_id=UUID&limit=20&offset=0` | List own trip plan items; trip filter optional |
-| GET | `/api/activities/:id` | Get owned plan item |
-| POST | `/api/activities` | Add a plan item (`category`: stay, transport, activity, food, other; optional `cost`, `end_date`, `start_time` HH:MM, `icon`) to an owned trip; dates must be inside the trip |
-| PATCH | `/api/activities/:id` | Update an owned plan item |
-| DELETE | `/api/activities/:id` | Delete an owned plan item |
-| GET | `/api/expenses?trip_id=UUID&limit=20&offset=0` | List own expenses, newest first; trip filter optional |
-| GET | `/api/expenses/:id` | Get owned expense |
-| POST | `/api/expenses` | Add an expense (`title`, `amount` > 0, `category`: accommodation, transport, food, activities, other, `expense_date`) to an owned trip |
-| PATCH | `/api/expenses/:id` | Update an owned expense (the trip cannot change) |
-| DELETE | `/api/expenses/:id` | Delete an owned expense |
+| GET | `/api/activities?trip_id=UUID&limit=20&offset=0` | Plan items of the trips I am in; trip filter optional |
+| GET | `/api/activities/:id` | Get a plan item of a trip I am in |
+| POST | `/api/activities` | Add a plan item (`category`: stay, transport, activity, food, other; optional `cost`, `end_date`, `start_time` HH:MM, `icon`) to a trip (owner or editor); dates must be inside the trip |
+| PATCH | `/api/activities/:id` | Update a plan item (owner or editor) |
+| DELETE | `/api/activities/:id` | Delete a plan item (owner or editor) |
+| GET | `/api/expenses?trip_id=UUID&limit=20&offset=0` | Spending of the trips I am in, newest first; trip filter optional |
+| GET | `/api/expenses/:id` | Get an expense of a trip I am in |
+| POST | `/api/expenses` | Add an expense (`title`, `amount` > 0, `category`: accommodation, transport, food, activities, other, `expense_date`) to a trip (owner or editor) |
+| PATCH | `/api/expenses/:id` | Update an expense (owner or editor; the trip cannot change) |
+| DELETE | `/api/expenses/:id` | Delete an expense (owner or editor) |
 | GET | `/api/countries` | List own countries (`visited` or `wishlist`) |
 | GET | `/api/countries/:id` | Get owned country |
 | POST | `/api/countries` | Add a country: `{ country_code: "BA", status: "visited" \| "wishlist", visited_at? }`; 409 if already listed |
 | PATCH | `/api/countries/:id` | Change status or visit date; moving to `wishlist` clears `visited_at` |
 | DELETE | `/api/countries/:id` | Remove own country |
+| GET | `/api/trips/:id/members` | Owner and members with email and role (any member) |
+| PATCH | `/api/trips/:id/members/:userId` | Change a member's role: `{ role: "editor" \| "viewer" }` (owner only) |
+| DELETE | `/api/trips/:id/members/:userId` | Remove a member (owner), or leave the trip with your own user ID |
+| POST | `/api/trips/:id/invites` | Create an invite link: `{ role, expires_in_days? (1–30, default 7), max_uses? }` (owner only); returns the secret `token` once |
+| GET | `/api/trips/:id/invites` | Invite links that have not expired, without tokens (owner only) |
+| DELETE | `/api/trips/:id/invites/:inviteId` | Revoke an invite link (owner only) |
+| GET | `/api/invites/:token` | Preview an invite: trip, role, `already_member` |
+| POST | `/api/invites/:token/accept` | Join the trip; someone already in it keeps their role |
 
 Trip creation requires title, destination, start_date, and end_date (`YYYY-MM-DD`). Optional fields: description, cover_image_path, budget, currency. Diary creation requires title and trip_id; optional fields: location_id, content, entry_date. Profile fields: username, full_name, avatar_path, bio. Payloads cannot supply ownership, IDs, or timestamps. Pagination accepts 1–100 rows and a nonnegative offset. Unknown fields, invalid IDs/dates, negative budgets, and reversed date ranges are rejected.
+
+## Sharing trips
+
+Ported from the Wanderly web backend. A trip can be shared with other people, who get a role:
+
+| Role | Can do |
+| --- | --- |
+| owner (`trips.user_id`) | everything, including members, invite links and deleting the trip |
+| editor | read the trip, and add, change and delete plan items and expenses |
+| viewer | read the trip, plan and spending |
+
+- **Diary entries are personal.** Every member (viewers too) writes their own entries, which only the author can change or delete. An entry is private unless its author sets `visibility: "trip"`; then every member can read it.
+- **Not in the trip:** people outside the trip get 404, so they cannot even tell that it exists. A role that is too low gets 403.
+- **Invite links:** `POST /api/trips/:id/invites` returns a 43-character token once; the app builds the link from it. Only a SHA-256 hash of the token is stored (`trip_invites.token_hash`).
+  - Links expire after 1–30 days (default 7) and can be revoked.
+  - `max_uses` limits how many people can join. Leave it out for a group link.
+  - Someone already in the trip keeps their role and does not use up the link.
+- **Leaving:** a member leaves with `DELETE /api/trips/:id/members/<their own ID>`. The plan items and expenses they added stay in the trip; their diary entries stay theirs.
+- **Enforced twice:** the database enforces these rules with RLS and database functions (`20261204_trip_members.sql`), and the API checks them again before every query.
 
 The six other database tables have types but no API endpoints yet. File uploads, AI, expenses/location features, API hosting, and password recovery are future work. The existing database has not been changed by this repository split.
 
@@ -123,3 +150,14 @@ New schema changes live in `supabase/migrations/` and are applied by hand in the
 | File | What it does |
 |---|---|
 | `20261118_trip_activity_details.sql` | Adds `category`, `cost`, `end_date` and `icon` to `trip_activities` for the trip plan. Required by `/api/activities`. |
+| `20261204_trip_members.sql` | Trip sharing. Required by the sharing endpoints and by the new access rules on trips, plan items, expenses and diary entries. Details below the table. |
+
+`20261204_trip_members.sql` changes the following:
+
+- **New tables:** `trip_members` and `trip_invites`.
+- **New column:** `diary_entries.visibility`.
+- **Foreign keys:** the owner-only `(trip_id, user_id)` keys on plan items, expenses and diary entries are replaced by plain `trip_id` keys, because members now write rows too.
+- **Policies:** the "own" policies on those tables are replaced by role-based ones.
+- **Database functions:** `trip_role`, `has_trip_role`, `list_trip_members`, `preview_trip_invite` and `accept_trip_invite`.
+- **Safety:** the migration is safe to run twice, and `tests/trip-members.migration.test.mjs` runs it on a copy of the hosted schema.
+- **After applying it**, export the policies again into `supabase/schema/policies.json`.

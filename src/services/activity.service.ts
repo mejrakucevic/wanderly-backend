@@ -3,7 +3,8 @@ import { ApiError } from '../utils/api-error.js';
 import { throwIfDbError } from '../utils/database-error.js';
 import type { CreateActivity, UpdateActivity } from '../validators/activity.validator.js';
 import type { Page } from '../validators/common.validator.js';
-import { requireOwnedLocation, requireOwnedTrip } from './ownership.service.js';
+import { accessibleTripIds, requireTripRecord, requireTripRole } from './access.service.js';
+import { requireOwnedLocation } from './ownership.service.js';
 
 const NOT_FOUND = 'Plan item not found.';
 
@@ -14,24 +15,31 @@ function checkWithinTrip(trip: { start_date: string; end_date: string }, start: 
   if (end && end > trip.end_date) throw new ApiError(400, 'The end date must be within the trip dates.');
 }
 
+async function findActivity(db: Db, id: string) {
+  const { data, error } = await db.from('trip_activities').select('*').eq('id', id).maybeSingle();
+  throwIfDbError(error);
+  return data;
+}
+
+/** The plan of one trip, or of every trip I'm in. Every member sees the whole plan. */
 export async function listActivities(db: Db, userId: string, { limit, offset }: Page, tripId?: string) {
-  let query = db.from('trip_activities').select('*').eq('user_id', userId);
-  if (tripId) query = query.eq('trip_id', tripId);
-  const { data, error } = await query.order('activity_date').order('start_time', { nullsFirst: true }).order('sort_order').order('id')
+  if (tripId) await requireTripRole(db, userId, tripId, 'viewer');
+  const tripIds = tripId ? [tripId] : await accessibleTripIds(db, userId);
+  if (!tripIds.length) return [];
+  const { data, error } = await db.from('trip_activities').select('*').in('trip_id', tripIds)
+    .order('activity_date').order('start_time', { nullsFirst: true }).order('sort_order').order('id')
     .range(offset, offset + limit - 1);
   throwIfDbError(error);
   return data;
 }
 
 export async function getActivity(db: Db, userId: string, id: string) {
-  const { data, error } = await db.from('trip_activities').select('*').eq('id', id).eq('user_id', userId).maybeSingle();
-  throwIfDbError(error);
-  if (!data) throw new ApiError(404, NOT_FOUND);
-  return data;
+  return (await requireTripRecord(db, await findActivity(db, id), userId, 'viewer', NOT_FOUND)).record;
 }
 
+/** Editors and the owner add plan items; user_id records who added it. */
 export async function createActivity(db: Db, userId: string, input: CreateActivity) {
-  const trip = await requireOwnedTrip(db, userId, input.trip_id);
+  const { trip } = await requireTripRole(db, userId, input.trip_id, 'editor', 'The linked trip was not found.');
   checkWithinTrip(trip, input.activity_date, input.end_date);
   if (input.location_id) await requireOwnedLocation(db, userId, input.location_id);
   // ai_generated is never accepted from clients; only a future server-side AI endpoint may set it.
@@ -41,23 +49,21 @@ export async function createActivity(db: Db, userId: string, input: CreateActivi
 }
 
 export async function updateActivity(db: Db, userId: string, id: string, input: UpdateActivity) {
-  const existing = await db.from('trip_activities').select('trip_id,activity_date,end_date').eq('id', id).eq('user_id', userId).maybeSingle();
-  throwIfDbError(existing.error);
-  if (!existing.data) throw new ApiError(404, NOT_FOUND);
+  const { record: existing, trip } = await requireTripRecord(db, await findActivity(db, id), userId, 'editor', NOT_FOUND);
   if (input.activity_date !== undefined || input.end_date !== undefined) {
-    const trip = await requireOwnedTrip(db, userId, existing.data.trip_id);
-    const end = input.end_date !== undefined ? input.end_date : existing.data.end_date;
-    checkWithinTrip(trip, input.activity_date ?? existing.data.activity_date, end);
+    const end = input.end_date !== undefined ? input.end_date : existing.end_date;
+    checkWithinTrip(trip, input.activity_date ?? existing.activity_date, end);
   }
   if (input.location_id) await requireOwnedLocation(db, userId, input.location_id);
-  const { data, error } = await db.from('trip_activities').update(input).eq('id', id).eq('user_id', userId).select().maybeSingle();
+  const { data, error } = await db.from('trip_activities').update(input).eq('id', id).eq('trip_id', existing.trip_id).select().maybeSingle();
   throwIfDbError(error);
   if (!data) throw new ApiError(404, NOT_FOUND);
   return data;
 }
 
 export async function deleteActivity(db: Db, userId: string, id: string) {
-  const { data, error } = await db.from('trip_activities').delete().eq('id', id).eq('user_id', userId).select('id').maybeSingle();
+  const { record } = await requireTripRecord(db, await findActivity(db, id), userId, 'editor', NOT_FOUND);
+  const { data, error } = await db.from('trip_activities').delete().eq('id', id).eq('trip_id', record.trip_id).select('id').maybeSingle();
   throwIfDbError(error);
   if (!data) throw new ApiError(404, NOT_FOUND);
 }

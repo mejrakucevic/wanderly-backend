@@ -14,6 +14,7 @@ export type Database = {
           entry_date: string;
           created_at: string;
           updated_at: string;
+          visibility: string;
         };
         Insert: {
           id?: string;
@@ -25,6 +26,7 @@ export type Database = {
           entry_date?: string;
           created_at?: string;
           updated_at?: string;
+          visibility?: string;
         };
         Update: {
           id?: string;
@@ -36,6 +38,7 @@ export type Database = {
           entry_date?: string;
           created_at?: string;
           updated_at?: string;
+          visibility?: string;
         };
         Relationships: [];
       };
@@ -333,9 +336,72 @@ export type Database = {
         };
         Relationships: [];
       };
+      trip_members: {
+        Row: {
+          trip_id: string;
+          user_id: string;
+          role: string;
+          created_at: string;
+        };
+        Insert: {
+          trip_id: string;
+          user_id: string;
+          role: string;
+          created_at?: string;
+        };
+        Update: {
+          trip_id?: string;
+          user_id?: string;
+          role?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      trip_invites: {
+        Row: {
+          id: string;
+          trip_id: string;
+          token_hash: string;
+          role: string;
+          max_uses: number | null;
+          uses: number;
+          expires_at: string;
+          created_by: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          trip_id: string;
+          token_hash: string;
+          role: string;
+          max_uses?: number | null;
+          uses?: number;
+          expires_at: string;
+          created_by?: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          trip_id?: string;
+          token_hash?: string;
+          role?: string;
+          max_uses?: number | null;
+          uses?: number;
+          expires_at?: string;
+          created_by?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: { [_ in never]: never };
-    Functions: { [_ in never]: never };
+    Functions: {
+      trip_role: { Args: { p_trip_id: string }; Returns: string | null };
+      has_trip_role: { Args: { p_trip_id: string; p_minimum: string }; Returns: boolean };
+      list_trip_members: { Args: { p_trip_id: string }; Returns: { user_id: string; email: string | null; role: string; joined_at: string }[] };
+      preview_trip_invite: { Args: { p_token_hash: string }; Returns: { trip_id: string; title: string; destination: string; start_date: string; end_date: string; role: string; expires_at: string; already_member: boolean }[] };
+      accept_trip_invite: { Args: { p_token_hash: string }; Returns: { trip_id: string; role: string }[] };
+    };
     Enums: { [_ in never]: never };
     CompositeTypes: { [_ in never]: never };
   };

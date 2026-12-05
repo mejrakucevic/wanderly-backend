@@ -1,10 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { once } from 'node:events';
+import { createHash } from 'node:crypto';
 import { createApp } from '../dist/app.js';
 
 const alice = '00000000-0000-4000-8000-000000000001';
 const bob = '00000000-0000-4000-8000-000000000002';
+const carol = '00000000-0000-4000-8000-000000000003';
+const dave = '00000000-0000-4000-8000-000000000004';
+// Test tokens and the users they belong to; emails stand in for auth.users.
+const tokens = { 'valid-alice': alice, 'valid-bob': bob, 'valid-carol': carol, 'valid-dave': dave };
+const emails = { [alice]: 'alice@example.com', [bob]: 'bob@example.com', [carol]: 'carol@example.com', [dave]: 'dave@example.com' };
+const sha256 = (text) => createHash('sha256').update(text).digest('hex');
 const aliceTrip = '00000000-0000-4000-8000-000000000011';
 const bobTrip = '00000000-0000-4000-8000-000000000012';
 const bobLocation = '00000000-0000-4000-8000-000000000022';
@@ -25,16 +32,46 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
     trip_activities: [{ id: bobActivity, trip_id: bobTrip, user_id: bob, category: 'stay', title: 'Bob hotel', activity_date: '2027-06-01' }],
     expenses: [{ id: bobExpense, trip_id: bobTrip, user_id: bob, title: 'Bob dinner', amount: 30, category: 'food', expense_date: '2027-06-02' }],
     user_countries: [{ id: bobCountry, user_id: bob, country_code: 'IT', status: 'visited', visited_at: null }],
+    trip_members: [],
+    trip_invites: [],
   };
   let nextId = 100;
+  /** Minimal PostgREST or() filter: "a.eq.x,b.in.(y,z),and(c.eq.w,...)". */
+  function orFilter(expression) {
+    const split = (text) => {
+      const parts = [];
+      let depth = 0;
+      let current = '';
+      for (const char of text) {
+        if (char === ',' && depth === 0) { parts.push(current); current = ''; continue; }
+        if (char === '(') depth += 1;
+        if (char === ')') depth -= 1;
+        current += char;
+      }
+      return [...parts, current];
+    };
+    const term = (text) => {
+      if (text.startsWith('and(')) {
+        const all = split(text.slice(4, -1)).map(term);
+        return (row) => all.every((test) => test(row));
+      }
+      const [key, op, ...rest] = text.split('.');
+      const value = rest.join('.');
+      if (op === 'eq') return (row) => String(row[key]) === value;
+      if (op === 'in') return (row) => value.slice(1, -1).split(',').includes(row[key]);
+      throw new Error(`Unsupported or() term ${text}`);
+    };
+    const any = split(expression).map(term);
+    return (row) => any.some((test) => test(row));
+  }
   const signedOut = [];
   const session = { access_token: 'access', refresh_token: 'refresh', token_type: 'bearer', expires_at: 2000000000, provider_token: 'must-not-leak' };
   // Deliberately NO simulated RLS: the API must apply its own ownership filters.
   function client(token) {
     return {
       auth: {
-        getUser: async () => token === 'valid-alice'
-          ? { data: { user: { id: alice, email: 'alice@example.com' } }, error: null }
+        getUser: async () => tokens[token]
+          ? { data: { user: { id: tokens[token], email: emails[tokens[token]] } }, error: null }
           : { data: { user: null }, error: { status: token === 'auth-down' ? 503 : 401 } },
         signUp: async ({ email }) => email === 'alice@example.com'
           ? { data: { user: null, session: null }, error: { status: 422, code: 'user_already_exists' } }
@@ -44,27 +81,67 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
           : { data: { user: null, session: null }, error: { status: 400, code: 'invalid_credentials' } },
         admin: { signOut: async (jwt, scope) => { signedOut.push({ jwt, scope }); return { data: null, error: null }; } },
       },
+      // Database functions from supabase/migrations/20261204_trip_members.sql, without RLS.
+      async rpc(name, args) {
+        const me = tokens[token];
+        const roleIn = (tripId) => {
+          const trip = tables.trips.find((row) => row.id === tripId);
+          if (!trip) return null;
+          return trip.user_id === me ? 'owner' : tables.trip_members.find((m) => m.trip_id === tripId && m.user_id === me)?.role ?? null;
+        };
+        const usable = (invite) => invite && invite.expires_at > new Date().toISOString();
+        if (name === 'list_trip_members') {
+          if (!roleIn(args.p_trip_id)) return { data: null, error: { code: 'P0002' } };
+          const trip = tables.trips.find((row) => row.id === args.p_trip_id);
+          return { data: [
+            { user_id: trip.user_id, email: emails[trip.user_id] ?? null, role: 'owner', joined_at: '2026-01-01T00:00:00Z' },
+            ...tables.trip_members.filter((m) => m.trip_id === trip.id).map((m) => ({ user_id: m.user_id, email: emails[m.user_id] ?? null, role: m.role, joined_at: m.created_at })),
+          ], error: null };
+        }
+        const invite = tables.trip_invites.find((row) => row.token_hash === args.p_token_hash);
+        if (name === 'preview_trip_invite') {
+          if (!usable(invite) || (invite.max_uses !== null && invite.uses >= invite.max_uses)) return { data: [], error: null };
+          const trip = tables.trips.find((row) => row.id === invite.trip_id);
+          return { data: [{ trip_id: trip.id, title: trip.title, destination: trip.destination, start_date: trip.start_date, end_date: trip.end_date, role: invite.role, expires_at: invite.expires_at, already_member: roleIn(trip.id) !== null }], error: null };
+        }
+        if (name === 'accept_trip_invite') {
+          if (!usable(invite)) return { data: null, error: { code: 'P0002' } };
+          const existing = roleIn(invite.trip_id);
+          if (existing) return { data: [{ trip_id: invite.trip_id, role: existing }], error: null };
+          if (invite.max_uses !== null && invite.uses >= invite.max_uses) return { data: null, error: { code: 'P0002' } };
+          tables.trip_members.push({ trip_id: invite.trip_id, user_id: me, role: invite.role, created_at: new Date().toISOString() });
+          invite.uses += 1;
+          return { data: [{ trip_id: invite.trip_id, role: invite.role }], error: null };
+        }
+        throw new Error(`Unknown function ${name}`);
+      },
       from(table) {
         const filters = [];
         let operation = 'select';
         let payload;
         let page;
+        let columns = '*';
         function run(single = false) {
-          let rows = tables[table].filter((row) => filters.every(([key, value]) => row[key] === value));
+          let rows = tables[table].filter((row) => filters.every((matches) => matches(row)));
           if (operation === 'insert' || operation === 'upsert') {
             const existing = operation === 'upsert' ? tables[table].find((row) => row.id === payload.id) : null;
-            const row = existing ?? { id: `00000000-0000-4000-8000-${String(nextId++).padStart(12, '0')}` };
+            const row = existing ?? { id: `00000000-0000-4000-8000-${String(nextId++).padStart(12, '0')}`, ...(table === 'trip_invites' ? { uses: 0, created_at: new Date(Date.now() + nextId).toISOString() } : {}) };
             Object.assign(row, payload);
             if (!existing) tables[table].push(row);
             rows = [row];
           } else if (operation === 'update') rows.forEach((row) => Object.assign(row, payload));
           else if (operation === 'delete') tables[table] = tables[table].filter((row) => !rows.includes(row));
           if (page) rows = rows.slice(page[0], page[1] + 1);
+          // Like PostgREST, return only the selected columns.
+          if (columns !== '*') rows = rows.map((row) => Object.fromEntries(columns.split(',').map((name) => [name, row[name]])));
           return { data: single ? rows[0] ?? null : rows, error: null };
         }
         const query = {
-          select() { return query; },
-          eq(key, value) { filters.push([key, value]); return query; },
+          select(fields = '*') { columns = fields; return query; },
+          eq(key, value) { filters.push((row) => row[key] === value); return query; },
+          in(key, values) { filters.push((row) => values.includes(row[key])); return query; },
+          gt(key, value) { filters.push((row) => row[key] > value); return query; },
+          or(expression) { filters.push(orFilter(expression)); return query; },
           order() { return query; },
           range(start, end) { page = [start, end]; return query; },
           insert(value) { operation = 'insert'; payload = value; return query; },
@@ -99,7 +176,7 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       assert.match(await page.text(), /swagger-ui/);
       const { openApiDocument } = await import('../dist/docs/openapi.js');
       const operations = Object.values(openApiDocument.paths).flatMap((item) => Object.keys(item).filter((key) => key !== 'parameters'));
-      assert.equal(operations.length, 32); // 31 API routes + /health
+      assert.equal(operations.length, 40); // 39 API routes + /health
       const tripBody = openApiDocument.paths['/api/trips'].post.requestBody.content['application/json'].schema;
       assert.deepEqual(tripBody.required.sort(), ['destination', 'end_date', 'start_date', 'title']);
       assert.equal(tripBody.additionalProperties, false);
@@ -225,6 +302,94 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       assert.equal((await request(`/api/expenses/${bobExpense}`, { method: 'DELETE' })).status, 404);
       assert.equal((await request(`/api/expenses/${created.data.id}`, { method: 'DELETE' })).status, 204);
       assert.equal(tables.expenses.find((row) => row.id === bobExpense).amount, 30);
+    });
+    await t.test('trip sharing: invite links, roles, diary visibility, leaving and removing', async () => {
+      const as = (who) => ({ token: `valid-${who}` });
+      const call = (who, path, method = 'GET', body) => request(path, { ...as(who), method, body });
+
+      // Only the owner creates invite links; the token is shown once and only its hash is stored.
+      assert.equal((await call('bob', `/api/trips/${aliceTrip}/invites`, 'POST', { role: 'editor' })).status, 404);
+      const editorLink = await call('alice', `/api/trips/${aliceTrip}/invites`, 'POST', { role: 'editor', max_uses: 1 });
+      assert.equal(editorLink.status, 201);
+      assert.match(editorLink.data.token, /^[A-Za-z0-9_-]{43}$/);
+      assert.equal(editorLink.data.token_hash, undefined);
+      assert.equal(tables.trip_invites.at(-1).token_hash, sha256(editorLink.data.token));
+      assert.equal((await call('alice', `/api/trips/${aliceTrip}/invites`, 'POST', { role: 'owner' })).status, 400);
+      assert.equal((await call('alice', `/api/trips/${aliceTrip}/invites`, 'POST', { role: 'viewer', expires_in_days: 31 })).status, 400);
+
+      // Bob previews and joins as editor.
+      const preview = await call('bob', `/api/invites/${editorLink.data.token}`);
+      assert.deepEqual([preview.data.trip.title, preview.data.role, preview.data.already_member], ['Lisbon', 'editor', false]);
+      const joined = await call('bob', `/api/invites/${editorLink.data.token}/accept`, 'POST');
+      assert.deepEqual([joined.status, joined.data.id, joined.data.role], [200, aliceTrip, 'editor']);
+      assert.deepEqual((await call('bob', '/api/trips')).data.map((trip) => `${trip.title}:${trip.role}`).sort(), ['Lisbon:editor', 'Vienna:owner']);
+      assert.equal((await call('dave', `/api/invites/${editorLink.data.token}/accept`, 'POST')).status, 404); // one person only
+      assert.equal((await call('dave', `/api/invites/${'x'.repeat(43)}`)).status, 404);
+      assert.equal((await call('dave', '/api/invites/short')).status, 400);
+
+      // Editors add and change plan items and spending; only the owner changes the trip.
+      const tram = await call('bob', '/api/activities', 'POST', { trip_id: aliceTrip, category: 'transport', title: 'Tram 28', activity_date: '2027-06-02' });
+      assert.deepEqual([tram.status, tram.data.user_id], [201, bob]);
+      assert.ok((await call('alice', `/api/activities?trip_id=${aliceTrip}`)).data.some((row) => row.title === 'Tram 28'));
+      assert.equal((await call('bob', '/api/expenses', 'POST', { trip_id: aliceTrip, title: 'Tickets', amount: 6, category: 'transport', expense_date: '2027-06-02' })).status, 201);
+      assert.equal((await call('bob', `/api/trips/${aliceTrip}`, 'PATCH', { title: 'Mine' })).status, 403);
+      assert.equal((await call('bob', `/api/trips/${aliceTrip}`, 'DELETE')).status, 403);
+      assert.equal((await call('bob', `/api/trips/${aliceTrip}/invites`, 'POST', { role: 'viewer' })).status, 403);
+
+      // Carol joins through a group link as a viewer: she reads, but cannot write.
+      const viewerLink = await call('alice', `/api/trips/${aliceTrip}/invites`, 'POST', { role: 'viewer' });
+      assert.equal((await call('carol', `/api/invites/${viewerLink.data.token}/accept`, 'POST')).data.role, 'viewer');
+      assert.equal((await call('carol', `/api/invites/${editorLink.data.token}/accept`, 'POST')).data.role, 'viewer'); // another link never changes a member's role
+      assert.equal((await call('carol', `/api/invites/${viewerLink.data.token}`)).data.already_member, true);
+      assert.equal((await call('carol', `/api/invites/${viewerLink.data.token}/accept`, 'POST')).data.role, 'viewer'); // already in: keeps role
+      assert.equal(tables.trip_invites.find((row) => row.token_hash === sha256(viewerLink.data.token)).uses, 1);
+      assert.ok((await call('carol', `/api/expenses?trip_id=${aliceTrip}`)).data.some((row) => row.title === 'Tickets'));
+      assert.equal((await call('carol', '/api/activities', 'POST', { trip_id: aliceTrip, category: 'food', title: 'No', activity_date: '2027-06-02' })).status, 403);
+      assert.equal((await call('carol', `/api/activities/${tram.data.id}`, 'PATCH', { title: 'x' })).status, 403);
+      assert.equal((await call('carol', `/api/activities/${tram.data.id}`, 'DELETE')).status, 403);
+      assert.equal((await call('dave', `/api/activities/${tram.data.id}`)).status, 404);
+      assert.equal((await call('dave', `/api/trips/${aliceTrip}`)).status, 404);
+
+      // Everyone in the trip sees the members; only the owner sees invite links.
+      const members = await call('carol', `/api/trips/${aliceTrip}/members`);
+      assert.deepEqual(members.data.map((m) => `${m.email}:${m.role}`), ['alice@example.com:owner', 'bob@example.com:editor', 'carol@example.com:viewer']);
+      assert.equal((await call('dave', `/api/trips/${aliceTrip}/members`)).status, 404);
+      assert.equal((await call('bob', `/api/trips/${aliceTrip}/invites`)).status, 403);
+      const invites = await call('alice', `/api/trips/${aliceTrip}/invites`);
+      assert.equal(invites.data.length, 2);
+      assert.ok(invites.data.every((row) => row.token === undefined && row.token_hash === undefined));
+
+      // Diary entries are personal; "trip" visibility shares one with the members.
+      const secret = await call('bob', '/api/diary-entries', 'POST', { trip_id: aliceTrip, title: 'Secret' });
+      const postcard = await call('bob', '/api/diary-entries', 'POST', { trip_id: aliceTrip, title: 'Postcard', visibility: 'trip' });
+      assert.equal((await call('bob', '/api/diary-entries', 'POST', { trip_id: aliceTrip, title: 'x', visibility: 'public' })).status, 400);
+      assert.deepEqual((await call('carol', `/api/diary-entries?trip_id=${aliceTrip}`)).data.map((e) => e.title), ['Postcard']);
+      assert.ok((await call('carol', '/api/diary-entries')).data.some((e) => e.title === 'Postcard'));
+      assert.equal((await call('carol', `/api/diary-entries/${secret.data.id}`)).status, 404);
+      assert.equal((await call('carol', `/api/diary-entries/${postcard.data.id}`)).data.title, 'Postcard');
+      assert.equal((await call('alice', `/api/diary-entries/${postcard.data.id}`, 'PATCH', { title: 'Edited' })).status, 404); // only the author
+      assert.equal((await call('carol', '/api/diary-entries', 'POST', { trip_id: aliceTrip, title: 'My view' })).status, 201); // viewers keep a diary too
+
+      // Roles and removal: owner only, but anyone can leave.
+      assert.equal((await call('bob', `/api/trips/${aliceTrip}/members/${carol}`, 'PATCH', { role: 'editor' })).status, 403);
+      assert.equal((await call('alice', `/api/trips/${aliceTrip}/members/${carol}`, 'PATCH', { role: 'editor' })).data.role, 'editor');
+      assert.equal((await call('alice', `/api/trips/${aliceTrip}/members/${alice}`, 'PATCH', { role: 'viewer' })).status, 400);
+      assert.equal((await call('alice', `/api/trips/${aliceTrip}/members/${dave}`, 'PATCH', { role: 'viewer' })).status, 404);
+      assert.equal((await call('bob', `/api/trips/${aliceTrip}/members/${carol}`, 'DELETE')).status, 403);
+      assert.equal((await call('alice', `/api/trips/${aliceTrip}/members/${alice}`, 'DELETE')).status, 400);
+      assert.equal((await call('bob', `/api/trips/${aliceTrip}/members/${bob}`, 'DELETE')).status, 204);
+      assert.equal((await call('bob', `/api/trips/${aliceTrip}`)).status, 404);
+      assert.equal((await call('bob', `/api/diary-entries/${secret.data.id}`)).data.title, 'Secret'); // still their own
+      assert.equal((await call('alice', `/api/trips/${aliceTrip}/members/${carol}`, 'DELETE')).status, 204);
+      assert.deepEqual((await call('alice', `/api/trips/${aliceTrip}/members`)).data.map((m) => m.role), ['owner']);
+
+      // Revoked links stop working.
+      assert.equal((await call('alice', `/api/trips/${aliceTrip}/invites/${viewerLink.data.id}`, 'DELETE')).status, 204);
+      assert.equal((await call('alice', `/api/trips/${aliceTrip}/invites/${viewerLink.data.id}`, 'DELETE')).status, 404);
+      assert.equal((await call('dave', `/api/invites/${viewerLink.data.token}/accept`, 'POST')).status, 404);
+      tables.trip_activities = tables.trip_activities.filter((row) => row.trip_id !== aliceTrip);
+      tables.expenses = tables.expenses.filter((row) => row.trip_id !== aliceTrip);
+      tables.diary_entries = tables.diary_entries.filter((row) => row.trip_id !== aliceTrip);
     });
     await t.test('countries: owner-only, one row per country, wishlist has no visit date', async () => {
       assert.deepEqual((await request('/api/countries')).data, []);

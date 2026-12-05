@@ -3,27 +3,45 @@ import { ApiError } from '../utils/api-error.js';
 import { throwIfDbError } from '../utils/database-error.js';
 import type { Page } from '../validators/common.validator.js';
 import type { CreateDiary, UpdateDiary } from '../validators/diary.validator.js';
-import { requireOwnedLocation, requireOwnedTrip } from './ownership.service.js';
+import { accessibleTripIds, getTripAccess, requireTripRole } from './access.service.js';
+import { requireOwnedLocation } from './ownership.service.js';
 
 const NOT_FOUND = 'Diary entry not found.';
+const LINKED_TRIP_NOT_FOUND = 'The linked trip was not found.';
 
+/**
+ * The diary is personal: everyone writes their own entries, which stay private unless the
+ * author sets visibility to "trip". Only the author can change or delete an entry.
+ */
 export async function listEntries(db: Db, userId: string, { limit, offset }: Page, tripId?: string) {
-  let query = db.from('diary_entries').select('*').eq('user_id', userId);
-  if (tripId) query = query.eq('trip_id', tripId);
+  let query = db.from('diary_entries').select('*');
+  if (tripId) {
+    await requireTripRole(db, userId, tripId, 'viewer');
+    query = query.eq('trip_id', tripId).or(`user_id.eq.${userId},visibility.eq.trip`);
+  } else {
+    const tripIds = await accessibleTripIds(db, userId);
+    query = tripIds.length
+      ? query.or(`user_id.eq.${userId},and(visibility.eq.trip,trip_id.in.(${tripIds.join(',')}))`)
+      : query.eq('user_id', userId);
+  }
   const { data, error } = await query.order('entry_date', { ascending: false }).order('id').range(offset, offset + limit - 1);
   throwIfDbError(error);
   return data;
 }
 
 export async function getEntry(db: Db, userId: string, id: string) {
-  const { data, error } = await db.from('diary_entries').select('*').eq('id', id).eq('user_id', userId).maybeSingle();
+  const { data, error } = await db.from('diary_entries').select('*').eq('id', id).maybeSingle();
   throwIfDbError(error);
   if (!data) throw new ApiError(404, NOT_FOUND);
-  return data;
+  if (data.user_id === userId) return data;
+  // Another member's entry: only when shared with the trip and the user is still in the trip.
+  if (data.visibility === 'trip' && (await getTripAccess(db, userId, data.trip_id))) return data;
+  throw new ApiError(404, NOT_FOUND);
 }
 
+/** Any member, viewers included, can keep a diary for the trip. */
 export async function createEntry(db: Db, userId: string, input: CreateDiary) {
-  await requireOwnedTrip(db, userId, input.trip_id);
+  await requireTripRole(db, userId, input.trip_id, 'viewer', LINKED_TRIP_NOT_FOUND);
   if (input.location_id) await requireOwnedLocation(db, userId, input.location_id);
   const { data, error } = await db.from('diary_entries').insert({ ...input, user_id: userId }).select().single();
   throwIfDbError(error);
@@ -31,7 +49,7 @@ export async function createEntry(db: Db, userId: string, input: CreateDiary) {
 }
 
 export async function updateEntry(db: Db, userId: string, id: string, input: UpdateDiary) {
-  if (input.trip_id) await requireOwnedTrip(db, userId, input.trip_id);
+  if (input.trip_id) await requireTripRole(db, userId, input.trip_id, 'viewer', LINKED_TRIP_NOT_FOUND);
   if (input.location_id) await requireOwnedLocation(db, userId, input.location_id);
   const { data, error } = await db.from('diary_entries').update(input).eq('id', id).eq('user_id', userId).select().maybeSingle();
   throwIfDbError(error);
