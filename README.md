@@ -151,6 +151,8 @@ New schema changes live in `supabase/migrations/` and are applied by hand in the
 |---|---|
 | `20261118_trip_activity_details.sql` | Adds `category`, `cost`, `end_date` and `icon` to `trip_activities` for the trip plan. Required by `/api/activities`. |
 | `20261204_trip_members.sql` | Trip sharing. Required by the sharing endpoints and by the new access rules on trips, plan items, expenses and diary entries. Details below the table. |
+| `20261205_fix_trip_create.sql` | Fixes creating trips (403 / RLS error) after the first version of `20261204_trip_members.sql`. Run it only if that older version was already run in Supabase. |
+| `20261207_profile_photos.sql` | Private Storage bucket `avatars` for profile photos: each user reads and writes only `<their user id>/…`. The app uploads there; `PATCH /api/profile` accepts an `avatar_path` only inside the user's own folder. |
 
 `20261204_trip_members.sql` changes the following:
 

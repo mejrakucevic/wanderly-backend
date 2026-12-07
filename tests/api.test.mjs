@@ -413,6 +413,11 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
     await t.test('profile writes cannot choose another user’s ID', async () => {
       assert.equal((await request('/api/profile', { method: 'PATCH', body: { id: bob, full_name: 'No' } })).status, 400);
       assert.equal((await request('/api/profile', { method: 'PATCH', body: { username: 'no spaces' } })).status, 400);
+      // A profile photo must be in the user's own avatars folder.
+      assert.equal((await request('/api/profile', { method: 'PATCH', body: { avatar_path: `${bob}/photo.jpg` } })).status, 400);
+      assert.equal((await request('/api/profile', { method: 'PATCH', body: { avatar_path: `${alice}/../${bob}/photo.jpg` } })).status, 400);
+      assert.equal((await request('/api/profile', { method: 'PATCH', body: { avatar_path: 'photo.jpg' } })).status, 400);
+      assert.equal((await request('/api/profile', { method: 'PATCH', body: { avatar_path: `${alice}/1733500000.jpg` } })).status, 200);
       const updated = await request('/api/profile', { method: 'PATCH', body: { full_name: 'Alice Updated' } });
       assert.equal(updated.data.id, alice);
       assert.equal(tables.profiles.find((row) => row.id === bob).full_name, 'Bob');

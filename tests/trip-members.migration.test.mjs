@@ -94,6 +94,14 @@ test('trip members migration: sharing rules enforced by the database', async (t)
       assert.equal(visibility, 'private');
     });
 
+    await t.test('the owner creates a trip and gets it back (insert ... returning, as POST /api/trips does)', async () => {
+      await as('carol');
+      const [trip] = await rows(`insert into public.trips (user_id, title, destination, start_date, end_date)
+        values ($1, 'Rome', 'Rome', '2027-08-01', '2027-08-03') returning id, user_id`, [users.carol]);
+      assert.equal(trip.user_id, users.carol);
+      await rows('delete from public.trips where id = $1', [trip.id]);
+    });
+
     await t.test('people outside the trip see nothing and cannot join without a usable link', async () => {
       await as('bob');
       assert.deepEqual(await rows('select * from public.trips'), []);
