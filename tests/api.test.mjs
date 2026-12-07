@@ -185,7 +185,7 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       assert.match(await page.text(), /swagger-ui/);
       const { openApiDocument } = await import('../dist/docs/openapi.js');
       const operations = Object.values(openApiDocument.paths).flatMap((item) => Object.keys(item).filter((key) => key !== 'parameters'));
-      assert.equal(operations.length, 55); // 54 API routes + /health
+      assert.equal(operations.length, 59); // 58 API routes + /health
       const tripBody = openApiDocument.paths['/api/trips'].post.requestBody.content['application/json'].schema;
       assert.deepEqual(tripBody.required.sort(), ['destination', 'end_date', 'start_date', 'title']);
       assert.equal(tripBody.additionalProperties, false);
@@ -462,6 +462,67 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       assert.equal(moved.data.visited_at, null);
       assert.equal((await request('/api/cities?country=IT')).data.length, 0);
       assert.equal((await request(`/api/cities/${added.data.id}`, { method: 'DELETE' })).status, 204);
+    });
+    await t.test('explore: real country facts, places, holidays and featured destinations', async () => {
+      const asked = [];
+      const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+      setExternalFetch(async (input) => {
+        const url = String(input);
+        asked.push(url);
+        if (url.startsWith('https://query.wikidata.org/sparql')) {
+          if (!decodeURIComponent(url).includes('"BA"')) return json({ results: { bindings: [] } });
+          return json({ results: { bindings: [
+            { countryLabel: { value: 'Bosnia and Herzegovina' }, capitalLabel: { value: 'Sarajevo' }, population: { value: '3816459' }, coord: { value: 'Point(18.41 43.86)' }, languages: { value: 'Bosnian|Croatian' }, currencies: { value: 'BAM' }, article: { value: 'https://en.wikipedia.org/wiki/Bosnia_and_Herzegovina' } },
+            { countryLabel: { value: 'Bosnia and Herzegovina' }, capitalLabel: { value: 'Sarajevo' }, population: { value: '3500000' }, languages: { value: 'Serbian' }, currencies: { value: 'BAM' } },
+          ] } });
+        }
+        if (url.includes('/rest_v1/page/summary/')) {
+          if (url.endsWith('/Nowhere_place')) return json({ title: 'Not found' }, 404);
+          return json({ title: decodeURIComponent(url.split('/summary/')[1]).replace(/_/g, ' '), description: 'A place', extract: 'About it.', thumbnail: { source: 'https://upload.wikimedia.org/t.jpg' }, coordinates: { lat: 35, lon: 135.7 }, content_urls: { mobile: { page: 'https://en.m.wikipedia.org/wiki/X' } } });
+        }
+        if (url.startsWith('https://en.wikipedia.org/w/api.php')) {
+          const titles = new URL(url).searchParams.get('titles').split('|');
+          return json({ query: { pages: titles.map((title) => ({ title, description: 'Nice', extract: 'Lovely.', thumbnail: { source: 'https://upload.wikimedia.org/x.jpg' }, fullurl: 'https://en.wikipedia.org/wiki/X' })) } });
+        }
+        if (url.startsWith('https://date.nager.at/')) {
+          const code = url.split('/').pop();
+          return json([{ date: new Date(Date.now() + 86400000).toISOString().slice(0, 10), name: `${code} Day`, localName: `${code} dan` }, { date: '2099-01-01', name: 'Far away', localName: 'Daleko' }]);
+        }
+        if (url.startsWith('https://api.open-meteo.com/')) return json({ current: { temperature_2m: 3.6, weather_code: 3, time: '2026-12-07T21:00' }, timezone: 'Europe/Sarajevo' });
+        throw new Error(`Unexpected request ${url}`);
+      });
+
+      const country = await request('/api/explore/countries/BA');
+      assert.equal(country.status, 200);
+      assert.equal(country.data.capital, 'Sarajevo');
+      assert.equal(country.data.population, 3816459); // the larger of two population statements
+      assert.deepEqual(country.data.languages.sort(), ['Bosnian', 'Croatian', 'Serbian']);
+      assert.deepEqual(country.data.currencies, ['BAM']);
+      assert.deepEqual(country.data.capital_coordinates, { latitude: 43.86, longitude: 18.41 });
+      assert.equal(country.data.weather.temperature_c, 4);
+      assert.equal(country.data.weather.text, 'Overcast');
+      assert.equal(country.data.about.title, 'Bosnia and Herzegovina');
+      assert.equal(country.data.holidays[0].name, 'BA Day');
+      assert.equal((await request('/api/explore/countries/XX')).status, 404);
+      assert.equal((await request('/api/explore/countries/bosnia')).status, 400);
+      assert.equal((await request('/api/explore/countries/BA', { token: null })).status, 401);
+
+      const place = await request('/api/explore/places/Kyoto');
+      assert.equal(place.status, 200);
+      assert.equal(place.data.image, 'https://upload.wikimedia.org/t.jpg');
+      assert.equal(place.data.weather.emoji, '☁️');
+      assert.equal((await request('/api/explore/places/Nowhere%20place')).status, 404);
+
+      const holidays = await request('/api/explore/holidays?countries=it,JP&days=30');
+      assert.deepEqual(holidays.data.map((h) => h.country_code), ['IT', 'JP']); // "Far away" is outside 30 days
+      assert.equal((await request('/api/explore/holidays?countries=')).status, 400);
+      assert.equal((await request('/api/explore/holidays?countries=AT,BE,CH,DE,ES,FR,GR,HR,IT,NL,PT')).status, 400); // at most 10
+
+      const featured = await request('/api/explore/featured');
+      assert.equal(featured.data.destinations.length, 20);
+      assert.ok(featured.data.themes.some((theme) => theme.id === 'nature'));
+      // Only country codes and place names go out: never tokens or user IDs.
+      assert.ok(asked.every((url) => !/valid-|00000000-0000-4000-8000/.test(url)));
     });
     await t.test('packing lists: templates, shared and personal lists, roles and assignees', async () => {
       const trip = await request('/api/trips', { method: 'POST', body: { title: 'Packing', destination: 'Rome', start_date: '2027-08-01', end_date: '2027-08-05' } });

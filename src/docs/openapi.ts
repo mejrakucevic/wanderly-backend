@@ -182,6 +182,27 @@ export const openApiDocument = {
         responses: { 200: ok('[{ place_id, name, country_code, region, latitude, longitude }]'), ...errors, 502: errorResponse('Place search unavailable') },
       },
     },
+    '/api/explore/featured': {
+      get: { tags: ['Explore'], summary: 'Featured destinations with Wikipedia photo and description, and travel themes', responses: { 200: ok('{ themes, destinations }'), 401: errors[401] } },
+    },
+    '/api/explore/countries/{code}': {
+      parameters: [{ name: 'code', in: 'path', required: true, schema: { type: 'string', pattern: '^[A-Z]{2}$' } }],
+      get: { tags: ['Explore'], summary: 'A country: capital, population, languages, currencies (Wikidata), description and photo (Wikipedia), weather in the capital (Open-Meteo), upcoming holidays (Nager.Date)', responses: { 200: ok('Country details'), ...errors, 404: errorResponse('Country not found') } },
+    },
+    '/api/explore/places/{title}': {
+      parameters: [{ name: 'title', in: 'path', required: true, description: 'English Wikipedia title, e.g. Kyoto', schema: { type: 'string' } }],
+      get: { tags: ['Explore'], summary: 'A city or place: Wikipedia description and photo, weather', responses: { 200: ok('Place details'), ...errors, 404: errorResponse('Nothing found') } },
+    },
+    '/api/explore/holidays': {
+      get: {
+        tags: ['Explore'], summary: 'Upcoming public holidays in up to 10 countries, soonest first',
+        parameters: [
+          { name: 'countries', in: 'query', required: true, description: 'Comma-separated ISO codes, e.g. IT,JP', schema: { type: 'string' } },
+          { name: 'days', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 365, default: 90 } },
+        ],
+        responses: { 200: ok('[{ date, name, local_name, country_code }]'), ...errors },
+      },
+    },
     '/api/profile': {
       get: { tags: ['Profile'], summary: 'Get my profile', responses: { 200: ok('Profile'), 401: errors[401] } },
       patch: { tags: ['Profile'], summary: 'Update my profile', requestBody: body(updateProfile), responses: { 200: ok('Updated profile'), ...errors, 409: errorResponse('Username taken') } },

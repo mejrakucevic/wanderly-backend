@@ -96,6 +96,10 @@ Except for `/api/auth/register` and `/api/auth/login`, all `/api` endpoints requ
 | GET | `/api/cities?country=BA` | My cities, A–Z |
 | POST | `/api/cities` | Add a city from the search: `{ place_id, name, country_code, region?, latitude, longitude, status, visited_at? }`; 409 if already listed |
 | PATCH / DELETE | `/api/cities/:id` | Change status or visit date (wishlist clears the date), or remove |
+| GET | `/api/explore/featured` | Featured destinations by theme with Wikipedia photo and description (one batched Wikipedia request, cached a week) |
+| GET | `/api/explore/countries/:code` | Country facts from Wikidata (capital, population, languages, currencies), Wikipedia description and photo, weather in the capital (Open-Meteo), upcoming public holidays (Nager.Date) |
+| GET | `/api/explore/places/:title` | A city or place by English Wikipedia title: description, photo, weather |
+| GET | `/api/explore/holidays?countries=IT,JP&days=90` | Upcoming public holidays in up to 10 countries, soonest first |
 | GET | `/api/trips/:id/members` | Owner and members with email and role (any member) |
 | PATCH | `/api/trips/:id/members/:userId` | Change a member's role: `{ role: "editor" \| "viewer" }` (owner only) |
 | DELETE | `/api/trips/:id/members/:userId` | Remove a member (owner), or leave the trip with your own user ID |
