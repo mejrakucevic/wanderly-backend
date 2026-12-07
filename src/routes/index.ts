@@ -5,6 +5,8 @@ import type { CreateDb } from '../types/api.js';
 import activityRoutes from './activity.routes.js';
 import { authRoutes } from './auth.routes.js';
 import checklistRoutes from './checklist.routes.js';
+import cityRoutes from './city.routes.js';
+import * as city from '../controllers/city.controller.js';
 import * as checklist from '../controllers/checklist.controller.js';
 import countryRoutes from './country.routes.js';
 import diaryRoutes from './diary.routes.js';
@@ -31,5 +33,7 @@ export function apiRoutes(createDb: CreateDb) {
   router.use('/profile', profileRoutes);
   router.use('/checklists', checklistRoutes);
   router.get('/checklist-templates', checklist.templates);
+  router.use('/cities', cityRoutes);
+  router.get('/places/search', city.searchPlaces);
   return router;
 }

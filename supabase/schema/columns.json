@@ -810,5 +810,82 @@
         "data_type":  "timestamp with time zone",
         "is_nullable":  "NO",
         "column_default":  "now()"
+    },
+    {
+        "table_name":  "user_cities",
+        "column_name":  "id",
+        "data_type":  "uuid",
+        "is_nullable":  "NO",
+        "column_default":  "gen_random_uuid()"
+    },
+    {
+        "table_name":  "user_cities",
+        "column_name":  "user_id",
+        "data_type":  "uuid",
+        "is_nullable":  "NO",
+        "column_default":  "auth.uid()"
+    },
+    {
+        "table_name":  "user_cities",
+        "column_name":  "place_id",
+        "data_type":  "text",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "user_cities",
+        "column_name":  "name",
+        "data_type":  "text",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "user_cities",
+        "column_name":  "country_code",
+        "data_type":  "text",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "user_cities",
+        "column_name":  "region",
+        "data_type":  "text",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
+        "table_name":  "user_cities",
+        "column_name":  "latitude",
+        "data_type":  "double precision",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "user_cities",
+        "column_name":  "longitude",
+        "data_type":  "double precision",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "user_cities",
+        "column_name":  "status",
+        "data_type":  "text",
+        "is_nullable":  "NO",
+        "column_default":  "'visited'::text"
+    },
+    {
+        "table_name":  "user_cities",
+        "column_name":  "visited_at",
+        "data_type":  "date",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
+        "table_name":  "user_cities",
+        "column_name":  "created_at",
+        "data_type":  "timestamp with time zone",
+        "is_nullable":  "NO",
+        "column_default":  "now()"
     }
 ]

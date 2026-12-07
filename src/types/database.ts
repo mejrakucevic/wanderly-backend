@@ -468,6 +468,48 @@ export type Database = {
         };
         Relationships: [];
       };
+      user_cities: {
+        Row: {
+          id: string;
+          user_id: string;
+          place_id: string;
+          name: string;
+          country_code: string;
+          region: string | null;
+          latitude: number;
+          longitude: number;
+          status: string;
+          visited_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id?: string;
+          place_id: string;
+          name: string;
+          country_code: string;
+          region?: string | null;
+          latitude: number;
+          longitude: number;
+          status?: string;
+          visited_at?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          place_id?: string;
+          name?: string;
+          country_code?: string;
+          region?: string | null;
+          latitude?: number;
+          longitude?: number;
+          status?: string;
+          visited_at?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: { [_ in never]: never };
     Functions: {

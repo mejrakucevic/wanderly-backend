@@ -4,6 +4,7 @@ import { login, register } from '../validators/auth.validator.js';
 import { createCountry, updateCountry } from '../validators/country.validator.js';
 import { createDiary, updateDiary } from '../validators/diary.validator.js';
 import { createExpense, updateExpense } from '../validators/expense.validator.js';
+import { createCity, updateCity } from '../validators/city.validator.js';
 import { addItems, createChecklist, updateChecklist, updateItem } from '../validators/checklist.validator.js';
 import { createInvite, updateMember } from '../validators/member.validator.js';
 import { updateProfile } from '../validators/profile.validator.js';
@@ -159,6 +160,27 @@ export const openApiDocument = {
     '/api/checklists/{id}/reset': {
       parameters: [idParameter],
       post: { tags: ['Lists'], summary: 'Untick every item', responses: { 200: ok('List'), ...errors, 403: errorResponse('Cannot change this list'), 404: errorResponse('List not found') } },
+    },
+    '/api/cities': {
+      get: { tags: ['Cities'], summary: 'My cities, A–Z', parameters: [{ name: 'country', in: 'query', description: 'Only cities in this country (ISO code)', schema: { type: 'string', pattern: '^[A-Z]{2}$' } }], responses: { 200: ok('Array of cities'), ...errors } },
+      post: { tags: ['Cities'], summary: 'Add a city picked from the place search; 409 if already listed', requestBody: body(createCity), responses: { 201: ok('Created city'), ...errors, 409: errorResponse('Already on your list') } },
+    },
+    '/api/cities/{id}': {
+      parameters: [idParameter],
+      patch: { tags: ['Cities'], summary: 'Change status or visit date; moving to wishlist clears visited_at', requestBody: body(updateCity), responses: { 200: ok('Updated city'), ...errors, 404: errorResponse('City not found') } },
+      delete: { tags: ['Cities'], summary: 'Remove one of my cities', responses: { 204: { description: 'Removed' }, ...errors, 404: errorResponse('City not found') } },
+    },
+    '/api/places/search': {
+      get: {
+        tags: ['Cities'], summary: 'Search cities and towns (OpenStreetMap via Photon)',
+        parameters: [
+          { name: 'q', in: 'query', required: true, schema: { type: 'string', minLength: 2 } },
+          { name: 'country', in: 'query', description: 'Only places in this country', schema: { type: 'string', pattern: '^[A-Z]{2}$' } },
+          { name: 'lat', in: 'query', description: 'Rank places near this point first', schema: { type: 'number' } },
+          { name: 'lon', in: 'query', schema: { type: 'number' } },
+        ],
+        responses: { 200: ok('[{ place_id, name, country_code, region, latitude, longitude }]'), ...errors, 502: errorResponse('Place search unavailable') },
+      },
     },
     '/api/profile': {
       get: { tags: ['Profile'], summary: 'Get my profile', responses: { 200: ok('Profile'), 401: errors[401] } },

@@ -1,0 +1,77 @@
+import type { Db } from '../types/api.js';
+import { ApiError } from '../utils/api-error.js';
+import { throwIfDbError } from '../utils/database-error.js';
+import { getJson } from '../utils/external-fetch.js';
+import type { CreateCity, PlaceSearch, UpdateCity } from '../validators/city.validator.js';
+
+const NOT_FOUND = 'City not found.';
+
+/** My cities, optionally in one country, A–Z. */
+export async function listCities(db: Db, userId: string, country?: string) {
+  let query = db.from('user_cities').select('*').eq('user_id', userId);
+  if (country) query = query.eq('country_code', country);
+  const { data, error } = await query.order('name');
+  throwIfDbError(error);
+  return data;
+}
+
+export async function addCity(db: Db, userId: string, input: CreateCity) {
+  const { data, error } = await db.from('user_cities').insert({
+    ...input,
+    region: input.region ?? null,
+    // A city on the wishlist has no visit date.
+    visited_at: input.status === 'wishlist' ? null : input.visited_at ?? null,
+    user_id: userId,
+  }).select().single();
+  if (error?.code === '23505') throw new ApiError(409, 'This city is already on your list.');
+  throwIfDbError(error);
+  return data;
+}
+
+export async function updateCity(db: Db, userId: string, id: string, input: UpdateCity) {
+  const changes = input.status === 'wishlist' ? { ...input, visited_at: null } : input;
+  const { data, error } = await db.from('user_cities').update(changes).eq('id', id).eq('user_id', userId).select().maybeSingle();
+  throwIfDbError(error);
+  if (!data) throw new ApiError(404, NOT_FOUND);
+  return data;
+}
+
+export async function deleteCity(db: Db, userId: string, id: string) {
+  const { data, error } = await db.from('user_cities').delete().eq('id', id).eq('user_id', userId).select('id').maybeSingle();
+  throwIfDbError(error);
+  if (!data) throw new ApiError(404, NOT_FOUND);
+}
+
+type PhotonFeature = {
+  properties: { osm_type?: string; osm_id?: number; name?: string; state?: string; county?: string; country?: string; countrycode?: string };
+  geometry: { coordinates: [number, number] };
+};
+
+/**
+ * Cities and towns matching the search, from Photon (OpenStreetMap, photon.komoot.io). Results are
+ * limited to `country` when given; `lat`/`lon` rank places near that point first.
+ */
+export async function searchPlaces({ q, country, lat, lon }: PlaceSearch) {
+  const params = new URLSearchParams({ q, limit: '20', lang: 'en' });
+  params.append('osm_tag', 'place:city');
+  params.append('osm_tag', 'place:town');
+  if (lat !== undefined && lon !== undefined) {
+    params.set('lat', String(lat));
+    params.set('lon', String(lon));
+  }
+  const result = await getJson<{ features?: PhotonFeature[] }>(`https://photon.komoot.io/api/?${params}`, 24 * 60 * 60);
+  const seen = new Set<string>();
+  return (result?.features ?? [])
+    .filter((f) => f.properties.name && f.properties.osm_type && f.properties.osm_id && f.properties.countrycode)
+    .filter((f) => !country || f.properties.countrycode?.toUpperCase() === country)
+    .map((f) => ({
+      place_id: `${f.properties.osm_type}${f.properties.osm_id}`,
+      name: f.properties.name as string,
+      country_code: (f.properties.countrycode as string).toUpperCase(),
+      region: f.properties.state ?? f.properties.county ?? null,
+      latitude: f.geometry.coordinates[1],
+      longitude: f.geometry.coordinates[0],
+    }))
+    .filter((place) => /^[NWR][0-9]{1,15}$/.test(place.place_id) && !seen.has(place.place_id) && seen.add(place.place_id))
+    .slice(0, 10);
+}

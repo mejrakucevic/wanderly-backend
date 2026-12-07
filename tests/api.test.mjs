@@ -3,6 +3,7 @@ import test from 'node:test';
 import { once } from 'node:events';
 import { createHash } from 'node:crypto';
 import { createApp } from '../dist/app.js';
+import { setExternalFetch } from '../dist/utils/external-fetch.js';
 
 const alice = '00000000-0000-4000-8000-000000000001';
 const bob = '00000000-0000-4000-8000-000000000002';
@@ -36,6 +37,7 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
     trip_invites: [],
     checklists: [],
     checklist_items: [],
+    user_cities: [],
   };
   let nextId = 100;
   /** Minimal PostgREST or() filter: "a.eq.x,b.in.(y,z),and(c.eq.w,...)". */
@@ -128,6 +130,8 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
           if (operation === 'insert' && Array.isArray(payload)) {
             rows = payload.map((value) => ({ id: `00000000-0000-4000-8000-${String(nextId++).padStart(12, '0')}`, checked: false, ...value }));
             tables[table].push(...rows);
+          } else if (table === 'user_cities' && operation === 'insert' && tables.user_cities.some((row) => row.user_id === payload.user_id && row.place_id === payload.place_id)) {
+            return { data: null, error: { code: '23505' } }; // unique (user_id, place_id)
           } else if (operation === 'insert' || operation === 'upsert') {
             const existing = operation === 'upsert' ? tables[table].find((row) => row.id === payload.id) : null;
             const row = existing ?? { id: `00000000-0000-4000-8000-${String(nextId++).padStart(12, '0')}`, ...(table === 'trip_invites' ? { uses: 0, created_at: new Date(Date.now() + nextId).toISOString() } : {}) };
@@ -181,7 +185,7 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       assert.match(await page.text(), /swagger-ui/);
       const { openApiDocument } = await import('../dist/docs/openapi.js');
       const operations = Object.values(openApiDocument.paths).flatMap((item) => Object.keys(item).filter((key) => key !== 'parameters'));
-      assert.equal(operations.length, 50); // 49 API routes + /health
+      assert.equal(operations.length, 55); // 54 API routes + /health
       const tripBody = openApiDocument.paths['/api/trips'].post.requestBody.content['application/json'].schema;
       assert.deepEqual(tripBody.required.sort(), ['destination', 'end_date', 'start_date', 'title']);
       assert.equal(tripBody.additionalProperties, false);
@@ -426,6 +430,38 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       const updated = await request('/api/profile', { method: 'PATCH', body: { full_name: 'Alice Updated' } });
       assert.equal(updated.data.id, alice);
       assert.equal(tables.profiles.find((row) => row.id === bob).full_name, 'Bob');
+    });
+    await t.test('cities: search (Photon), add once, own rows only', async () => {
+      const searches = [];
+      setExternalFetch(async (url) => {
+        searches.push(String(url));
+        return new Response(JSON.stringify({ features: [
+          { properties: { osm_type: 'R', osm_id: 2567380, name: 'Sarajevo', state: 'FBiH', countrycode: 'BA' }, geometry: { coordinates: [18.41, 43.86] } },
+          { properties: { osm_type: 'R', osm_id: 3955288, name: 'Saratov', countrycode: 'RU' }, geometry: { coordinates: [46.03, 51.53] } },
+        ] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      });
+      const found = await request('/api/places/search?q=sara&country=BA&lat=43.8&lon=18.4');
+      assert.equal(found.status, 200);
+      assert.deepEqual(found.data.map((place) => place.place_id), ['R2567380']);
+      assert.match(searches[0], /^https:\/\/photon\.komoot\.io\/api\/\?q=sara/);
+      assert.doesNotMatch(searches[0], /alice|valid-/); // nothing about the user leaves the server
+      assert.equal((await request('/api/places/search?q=s')).status, 400);
+
+      const sarajevo = { ...found.data[0], status: 'visited', visited_at: '2026-05-01' };
+      const added = await request('/api/cities', { method: 'POST', body: sarajevo });
+      assert.equal(added.status, 201);
+      assert.equal(added.data.user_id, alice);
+      assert.equal((await request('/api/cities', { method: 'POST', body: sarajevo })).status, 409);
+      assert.equal((await request('/api/cities', { method: 'POST', body: { ...sarajevo, user_id: bob } })).status, 400);
+      assert.equal((await request('/api/cities', { method: 'POST', body: { ...sarajevo, place_id: 'X1' } })).status, 400);
+      // Bob can add the same city for himself, but can't see or change Alice's.
+      assert.equal((await request('/api/cities', { token: 'valid-bob', method: 'POST', body: sarajevo })).status, 201);
+      assert.equal((await request('/api/cities?country=BA', { token: 'valid-bob' })).data.length, 1);
+      assert.equal((await request(`/api/cities/${added.data.id}`, { token: 'valid-bob', method: 'DELETE' })).status, 404);
+      const moved = await request(`/api/cities/${added.data.id}`, { method: 'PATCH', body: { status: 'wishlist' } });
+      assert.equal(moved.data.visited_at, null);
+      assert.equal((await request('/api/cities?country=IT')).data.length, 0);
+      assert.equal((await request(`/api/cities/${added.data.id}`, { method: 'DELETE' })).status, 204);
     });
     await t.test('packing lists: templates, shared and personal lists, roles and assignees', async () => {
       const trip = await request('/api/trips', { method: 'POST', body: { title: 'Packing', destination: 'Rome', start_date: '2027-08-01', end_date: '2027-08-05' } });
