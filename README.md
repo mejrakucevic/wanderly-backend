@@ -100,6 +100,8 @@ Except for `/api/auth/register` and `/api/auth/login`, all `/api` endpoints requ
 | GET | `/api/explore/countries/:code` | Country facts from Wikidata (capital, population, languages, currencies), Wikipedia description and photo, weather in the capital (Open-Meteo), upcoming public holidays (Nager.Date) |
 | GET | `/api/explore/places/:title` | A city or place by English Wikipedia title: description, photo, weather |
 | GET | `/api/explore/holidays?countries=IT,JP&days=90` | Upcoming public holidays in up to 10 countries, soonest first |
+| GET / POST | `/api/diary-entries/:id/photos` | Photos of an entry with one-hour links; the author registers a photo uploaded to `trip-photos/<trip id>/<own id>/<file>` (at most 10) |
+| DELETE | `/api/diary-entries/:id/photos/:photoId` | Remove a photo and its file (author only) |
 | GET | `/api/trips/:id/members` | Owner and members with email and role (any member) |
 | PATCH | `/api/trips/:id/members/:userId` | Change a member's role: `{ role: "editor" \| "viewer" }` (owner only) |
 | DELETE | `/api/trips/:id/members/:userId` | Remove a member (owner), or leave the trip with your own user ID |
@@ -170,6 +172,7 @@ New schema changes live in `supabase/migrations/` and are applied by hand in the
 | `20261207_profile_photos.sql` | Private Storage bucket `avatars` for profile photos: each user reads and writes only `<their user id>/…`. The app uploads there; `PATCH /api/profile` accepts an `avatar_path` only inside the user's own folder. |
 | `20261208_checklists.sql` | Packing and to-do lists: `checklists` and `checklist_items` with role-based RLS (shared lists: everyone reads, owner/editors change; personal lists: only their creator). Leaving a trip deletes your personal lists there and unassigns your items. Needs `20261204_trip_members.sql`. |
 | `20261209_user_cities.sql` | Cities you visited or want to visit: `user_cities`, one row per user and OpenStreetMap place, own rows only. |
+| `20261210_trip_photos.sql` | Private Storage bucket `trip-photos` for trip covers and diary photos (`<trip id>/<user id>/<file>`): upload into your own folder of a trip you are in; others in the trip see a file only when it is the cover or in an entry shared with the trip. Trip covers are set with `PATCH /api/trips/:id { cover_image_path }`. |
 
 `20261204_trip_members.sql` changes the following:
 

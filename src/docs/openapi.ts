@@ -4,6 +4,7 @@ import { login, register } from '../validators/auth.validator.js';
 import { createCountry, updateCountry } from '../validators/country.validator.js';
 import { createDiary, updateDiary } from '../validators/diary.validator.js';
 import { createExpense, updateExpense } from '../validators/expense.validator.js';
+import { addPhotoBody } from '../controllers/photo.controller.js';
 import { createCity, updateCity } from '../validators/city.validator.js';
 import { addItems, createChecklist, updateChecklist, updateItem } from '../validators/checklist.validator.js';
 import { createInvite, updateMember } from '../validators/member.validator.js';
@@ -202,6 +203,15 @@ export const openApiDocument = {
         ],
         responses: { 200: ok('[{ date, name, local_name, country_code }]'), ...errors },
       },
+    },
+    '/api/diary-entries/{id}/photos': {
+      parameters: [idParameter],
+      get: { tags: ['Diary'], summary: 'Photos of an entry with links valid for an hour', responses: { 200: ok('[{ id, storage_path, url, sort_order }]'), ...errors, 404: errorResponse('Entry not found') } },
+      post: { tags: ['Diary'], summary: 'Register a photo uploaded to trip-photos/<trip id>/<your id>/<file> (author only, at most 10)', requestBody: body(addPhotoBody), responses: { 201: ok('Photo row'), ...errors, 403: errorResponse('Not the author'), 404: errorResponse('Entry not found') } },
+    },
+    '/api/diary-entries/{id}/photos/{photoId}': {
+      parameters: [idParameter, { name: 'photoId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+      delete: { tags: ['Diary'], summary: 'Remove a photo and its file (author only)', responses: { 204: { description: 'Removed' }, ...errors, 403: errorResponse('Not the author'), 404: errorResponse('Photo not found') } },
     },
     '/api/profile': {
       get: { tags: ['Profile'], summary: 'Get my profile', responses: { 200: ok('Profile'), 401: errors[401] } },

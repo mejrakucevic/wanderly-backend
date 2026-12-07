@@ -38,7 +38,9 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
     checklists: [],
     checklist_items: [],
     user_cities: [],
+    diary_photos: [],
   };
+  const removedFiles = [];
   let nextId = 100;
   /** Minimal PostgREST or() filter: "a.eq.x,b.in.(y,z),and(c.eq.w,...)". */
   function orFilter(expression) {
@@ -73,6 +75,12 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
   // Deliberately NO simulated RLS: the API must apply its own ownership filters.
   function client(token) {
     return {
+      storage: {
+        from: () => ({
+          createSignedUrls: async (paths) => ({ data: paths.map((path) => ({ path, signedUrl: `https://signed.example/${path}` })), error: null }),
+          remove: async (paths) => { removedFiles.push(...paths); return { data: [], error: null }; },
+        }),
+      },
       auth: {
         getUser: async () => tokens[token]
           ? { data: { user: { id: tokens[token], email: emails[tokens[token]] } }, error: null }
@@ -185,7 +193,7 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       assert.match(await page.text(), /swagger-ui/);
       const { openApiDocument } = await import('../dist/docs/openapi.js');
       const operations = Object.values(openApiDocument.paths).flatMap((item) => Object.keys(item).filter((key) => key !== 'parameters'));
-      assert.equal(operations.length, 59); // 58 API routes + /health
+      assert.equal(operations.length, 62); // 61 API routes + /health
       const tripBody = openApiDocument.paths['/api/trips'].post.requestBody.content['application/json'].schema;
       assert.deepEqual(tripBody.required.sort(), ['destination', 'end_date', 'start_date', 'title']);
       assert.equal(tripBody.additionalProperties, false);
@@ -462,6 +470,30 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       assert.equal(moved.data.visited_at, null);
       assert.equal((await request('/api/cities?country=IT')).data.length, 0);
       assert.equal((await request(`/api/cities/${added.data.id}`, { method: 'DELETE' })).status, 204);
+    });
+    await t.test('photos: trip covers and diary photos stay in the uploader’s folder of the trip', async () => {
+      assert.equal((await request('/api/trips', { method: 'POST', body: { title: 'P', destination: 'Oslo', start_date: '2027-09-01', end_date: '2027-09-03', cover_image_path: 'x/y/z.jpg' } })).status, 400);
+      const trip = (await request('/api/trips', { method: 'POST', body: { title: 'Photos', destination: 'Oslo', start_date: '2027-09-01', end_date: '2027-09-03' } })).data;
+      assert.equal((await request(`/api/trips/${trip.id}`, { method: 'PATCH', body: { cover_image_path: `${trip.id}/${bob}/cover.jpg` } })).status, 400);
+      assert.equal((await request(`/api/trips/${trip.id}`, { method: 'PATCH', body: { cover_image_path: `${aliceTrip}/${alice}/cover.jpg` } })).status, 400);
+      const covered = await request(`/api/trips/${trip.id}`, { method: 'PATCH', body: { cover_image_path: `${trip.id}/${alice}/cover.jpg` } });
+      assert.equal(covered.data.cover_image_path, `${trip.id}/${alice}/cover.jpg`);
+
+      const entry = (await request('/api/diary-entries', { method: 'POST', body: { trip_id: trip.id, title: 'Fjords' } })).data;
+      const photos = `/api/diary-entries/${entry.id}/photos`;
+      assert.equal((await request(photos, { method: 'POST', body: { storage_path: `${trip.id}/${alice}/../x.jpg` } })).status, 400);
+      assert.equal((await request(photos, { method: 'POST', body: { storage_path: `${trip.id}/${alice}/a.gif` } })).status, 400);
+      const added = await request(photos, { method: 'POST', body: { storage_path: `${trip.id}/${alice}/1733.jpg` } });
+      assert.equal(added.status, 201);
+      assert.equal(added.data.user_id, alice);
+      const listed = await request(photos);
+      assert.equal(listed.data[0].url, `https://signed.example/${trip.id}/${alice}/1733.jpg`);
+      // Someone outside the trip can't see the entry or its photos.
+      assert.equal((await request(photos, { token: 'valid-dave' })).status, 404);
+      assert.equal((await request(`${photos}/${added.data.id}`, { token: 'valid-dave', method: 'DELETE' })).status, 404);
+      assert.equal((await request(`${photos}/${added.data.id}`, { method: 'DELETE' })).status, 204);
+      assert.ok(removedFiles.includes(`${trip.id}/${alice}/1733.jpg`));
+      assert.deepEqual((await request(photos)).data, []);
     });
     await t.test('explore: real country facts, places, holidays and featured destinations', async () => {
       const asked = [];

@@ -1,5 +1,6 @@
 import type { Db } from '../types/api.js';
 import { ApiError } from '../utils/api-error.js';
+import { checkTripPhotoPath } from '../utils/photo-path.js';
 import { throwIfDbError } from '../utils/database-error.js';
 import type { Page } from '../validators/common.validator.js';
 import type { CreateTrip, UpdateTrip } from '../validators/trip.validator.js';
@@ -31,6 +32,8 @@ export async function getTrip(db: Db, userId: string, id: string) {
 
 export async function createTrip(db: Db, userId: string, input: CreateTrip) {
   checkDateOrder(input.start_date, input.end_date);
+  // The photo folder needs the trip's ID, so a cover is added after the trip exists.
+  if (input.cover_image_path) throw new ApiError(400, 'Add a cover photo after creating the trip.');
   const { data, error } = await db.from('trips').insert({ ...input, user_id: userId }).select().single();
   throwIfDbError(error);
   if (!data) throw new ApiError(502, 'The database request failed.');
@@ -41,6 +44,7 @@ export async function createTrip(db: Db, userId: string, input: CreateTrip) {
 export async function updateTrip(db: Db, userId: string, id: string, input: UpdateTrip) {
   const { trip } = await requireTripRole(db, userId, id, 'owner', NOT_FOUND);
   checkDateOrder(input.start_date ?? trip.start_date, input.end_date ?? trip.end_date);
+  if (input.cover_image_path) checkTripPhotoPath(input.cover_image_path, id, userId);
   const { data, error } = await db.from('trips').update(input).eq('id', id).eq('user_id', userId).select().maybeSingle();
   throwIfDbError(error);
   if (!data) throw new ApiError(404, NOT_FOUND);
