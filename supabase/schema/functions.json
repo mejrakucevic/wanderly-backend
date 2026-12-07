@@ -52,5 +52,13 @@
       "trip_id": "uuid",
       "role": "text"
     }
+  },
+  {
+    "name": "checklist_access",
+    "args": {
+      "p_checklist_id": "uuid"
+    },
+    "returns": "text",
+    "nullable": true
   }
 ]

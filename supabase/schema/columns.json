@@ -677,5 +677,138 @@
         "data_type":  "timestamp with time zone",
         "is_nullable":  "NO",
         "column_default":  "now()"
+    },
+    {
+        "table_name":  "checklists",
+        "column_name":  "id",
+        "data_type":  "uuid",
+        "is_nullable":  "NO",
+        "column_default":  "gen_random_uuid()"
+    },
+    {
+        "table_name":  "checklists",
+        "column_name":  "trip_id",
+        "data_type":  "uuid",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "checklists",
+        "column_name":  "user_id",
+        "data_type":  "uuid",
+        "is_nullable":  "NO",
+        "column_default":  "auth.uid()"
+    },
+    {
+        "table_name":  "checklists",
+        "column_name":  "title",
+        "data_type":  "text",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "checklists",
+        "column_name":  "kind",
+        "data_type":  "text",
+        "is_nullable":  "NO",
+        "column_default":  "'packing'::text"
+    },
+    {
+        "table_name":  "checklists",
+        "column_name":  "personal",
+        "data_type":  "boolean",
+        "is_nullable":  "NO",
+        "column_default":  "false"
+    },
+    {
+        "table_name":  "checklists",
+        "column_name":  "created_at",
+        "data_type":  "timestamp with time zone",
+        "is_nullable":  "NO",
+        "column_default":  "now()"
+    },
+    {
+        "table_name":  "checklists",
+        "column_name":  "updated_at",
+        "data_type":  "timestamp with time zone",
+        "is_nullable":  "NO",
+        "column_default":  "now()"
+    },
+    {
+        "table_name":  "checklist_items",
+        "column_name":  "id",
+        "data_type":  "uuid",
+        "is_nullable":  "NO",
+        "column_default":  "gen_random_uuid()"
+    },
+    {
+        "table_name":  "checklist_items",
+        "column_name":  "checklist_id",
+        "data_type":  "uuid",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "checklist_items",
+        "column_name":  "text",
+        "data_type":  "text",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "checklist_items",
+        "column_name":  "quantity",
+        "data_type":  "integer",
+        "is_nullable":  "NO",
+        "column_default":  "1"
+    },
+    {
+        "table_name":  "checklist_items",
+        "column_name":  "category",
+        "data_type":  "text",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
+        "table_name":  "checklist_items",
+        "column_name":  "assigned_to",
+        "data_type":  "uuid",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
+        "table_name":  "checklist_items",
+        "column_name":  "checked",
+        "data_type":  "boolean",
+        "is_nullable":  "NO",
+        "column_default":  "false"
+    },
+    {
+        "table_name":  "checklist_items",
+        "column_name":  "checked_by",
+        "data_type":  "uuid",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
+        "table_name":  "checklist_items",
+        "column_name":  "checked_at",
+        "data_type":  "timestamp with time zone",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
+        "table_name":  "checklist_items",
+        "column_name":  "sort_order",
+        "data_type":  "integer",
+        "is_nullable":  "NO",
+        "column_default":  "0"
+    },
+    {
+        "table_name":  "checklist_items",
+        "column_name":  "created_at",
+        "data_type":  "timestamp with time zone",
+        "is_nullable":  "NO",
+        "column_default":  "now()"
     }
 ]

@@ -4,6 +4,8 @@ import { requireAuth } from '../middleware/auth.middleware.js';
 import type { CreateDb } from '../types/api.js';
 import activityRoutes from './activity.routes.js';
 import { authRoutes } from './auth.routes.js';
+import checklistRoutes from './checklist.routes.js';
+import * as checklist from '../controllers/checklist.controller.js';
 import countryRoutes from './country.routes.js';
 import diaryRoutes from './diary.routes.js';
 import expenseRoutes from './expense.routes.js';
@@ -27,5 +29,7 @@ export function apiRoutes(createDb: CreateDb) {
   router.use('/invites', inviteRoutes);
   router.use('/countries', countryRoutes);
   router.use('/profile', profileRoutes);
+  router.use('/checklists', checklistRoutes);
+  router.get('/checklist-templates', checklist.templates);
   return router;
 }

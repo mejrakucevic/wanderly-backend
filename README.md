@@ -85,6 +85,13 @@ Except for `/api/auth/register` and `/api/auth/login`, all `/api` endpoints requ
 | POST | `/api/countries` | Add a country: `{ country_code: "BA", status: "visited" \| "wishlist", visited_at? }`; 409 if already listed |
 | PATCH | `/api/countries/:id` | Change status or visit date; moving to `wishlist` clears `visited_at` |
 | DELETE | `/api/countries/:id` | Remove own country |
+| GET | `/api/checklist-templates` | Ready-made packing and to-do lists (Essentials, Beach, City break, Winter, Hiking, Business, Before you go) |
+| GET | `/api/trips/:id/checklists` | The trip's shared lists and my personal ones, with items and `can_edit` |
+| POST | `/api/trips/:id/checklists` | Create a list: `{ title?, kind?, personal?, templates? }`; shared lists need the owner or an editor, anyone in the trip can make a personal list |
+| GET / PATCH / DELETE | `/api/checklists/:id` | Get, rename (`{ title }`) or delete a list |
+| POST | `/api/checklists/:id/items` | Add up to 50 items `{ items: [{ text, quantity?, category?, assigned_to? }] }`, or `{ template }` to add what is missing from a template |
+| PATCH / DELETE | `/api/checklists/:id/items/:itemId` | Edit, tick (`{ checked }`) or delete an item; a viewer may tick only items assigned to them |
+| POST | `/api/checklists/:id/reset` | Untick everything |
 | GET | `/api/trips/:id/members` | Owner and members with email and role (any member) |
 | PATCH | `/api/trips/:id/members/:userId` | Change a member's role: `{ role: "editor" \| "viewer" }` (owner only) |
 | DELETE | `/api/trips/:id/members/:userId` | Remove a member (owner), or leave the trip with your own user ID |
@@ -153,6 +160,7 @@ New schema changes live in `supabase/migrations/` and are applied by hand in the
 | `20261204_trip_members.sql` | Trip sharing. Required by the sharing endpoints and by the new access rules on trips, plan items, expenses and diary entries. Details below the table. |
 | `20261205_fix_trip_create.sql` | Fixes creating trips (403 / RLS error) after the first version of `20261204_trip_members.sql`. Run it only if that older version was already run in Supabase. |
 | `20261207_profile_photos.sql` | Private Storage bucket `avatars` for profile photos: each user reads and writes only `<their user id>/…`. The app uploads there; `PATCH /api/profile` accepts an `avatar_path` only inside the user's own folder. |
+| `20261208_checklists.sql` | Packing and to-do lists: `checklists` and `checklist_items` with role-based RLS (shared lists: everyone reads, owner/editors change; personal lists: only their creator). Leaving a trip deletes your personal lists there and unassigns your items. Needs `20261204_trip_members.sql`. |
 
 `20261204_trip_members.sql` changes the following:
 

@@ -34,6 +34,8 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
     user_countries: [{ id: bobCountry, user_id: bob, country_code: 'IT', status: 'visited', visited_at: null }],
     trip_members: [],
     trip_invites: [],
+    checklists: [],
+    checklist_items: [],
   };
   let nextId = 100;
   /** Minimal PostgREST or() filter: "a.eq.x,b.in.(y,z),and(c.eq.w,...)". */
@@ -123,7 +125,10 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
         let columns = '*';
         function run(single = false) {
           let rows = tables[table].filter((row) => filters.every((matches) => matches(row)));
-          if (operation === 'insert' || operation === 'upsert') {
+          if (operation === 'insert' && Array.isArray(payload)) {
+            rows = payload.map((value) => ({ id: `00000000-0000-4000-8000-${String(nextId++).padStart(12, '0')}`, checked: false, ...value }));
+            tables[table].push(...rows);
+          } else if (operation === 'insert' || operation === 'upsert') {
             const existing = operation === 'upsert' ? tables[table].find((row) => row.id === payload.id) : null;
             const row = existing ?? { id: `00000000-0000-4000-8000-${String(nextId++).padStart(12, '0')}`, ...(table === 'trip_invites' ? { uses: 0, created_at: new Date(Date.now() + nextId).toISOString() } : {}) };
             Object.assign(row, payload);
@@ -176,7 +181,7 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       assert.match(await page.text(), /swagger-ui/);
       const { openApiDocument } = await import('../dist/docs/openapi.js');
       const operations = Object.values(openApiDocument.paths).flatMap((item) => Object.keys(item).filter((key) => key !== 'parameters'));
-      assert.equal(operations.length, 40); // 39 API routes + /health
+      assert.equal(operations.length, 50); // 49 API routes + /health
       const tripBody = openApiDocument.paths['/api/trips'].post.requestBody.content['application/json'].schema;
       assert.deepEqual(tripBody.required.sort(), ['destination', 'end_date', 'start_date', 'title']);
       assert.equal(tripBody.additionalProperties, false);
@@ -421,6 +426,62 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       const updated = await request('/api/profile', { method: 'PATCH', body: { full_name: 'Alice Updated' } });
       assert.equal(updated.data.id, alice);
       assert.equal(tables.profiles.find((row) => row.id === bob).full_name, 'Bob');
+    });
+    await t.test('packing lists: templates, shared and personal lists, roles and assignees', async () => {
+      const trip = await request('/api/trips', { method: 'POST', body: { title: 'Packing', destination: 'Rome', start_date: '2027-08-01', end_date: '2027-08-05' } });
+      const tripId = trip.data.id;
+      tables.trip_members.push({ trip_id: tripId, user_id: bob, role: 'editor' }, { trip_id: tripId, user_id: carol, role: 'viewer' });
+      const as = (token) => (path, options = {}) => request(path, { ...options, token });
+
+      const templates = await request('/api/checklist-templates');
+      assert.ok(templates.data.some((template) => template.id === 'essentials'));
+      // Essentials + Beach: items with the same text are added once.
+      const created = await as('valid-bob')(`/api/trips/${tripId}/checklists`, { method: 'POST', body: { templates: ['essentials', 'beach'] } });
+      assert.equal(created.status, 201);
+      assert.equal(created.data.title, 'Essentials');
+      assert.equal(created.data.can_edit, true);
+      const texts = created.data.items.map((item) => item.text.toLowerCase());
+      assert.equal(new Set(texts).size, texts.length);
+      assert.ok(texts.includes('passport or id card') && texts.includes('sunscreen'));
+      const listId = created.data.id;
+
+      // A viewer can't make a shared list, but can keep a personal one that nobody else sees.
+      assert.equal((await as('valid-carol')(`/api/trips/${tripId}/checklists`, { method: 'POST', body: { title: 'Ours' } })).status, 403);
+      const personal = await as('valid-carol')(`/api/trips/${tripId}/checklists`, { method: 'POST', body: { title: 'My suitcase', personal: true } });
+      assert.equal(personal.status, 201);
+      assert.deepEqual((await request(`/api/trips/${tripId}/checklists`)).data.map((list) => list.title), ['Essentials']);
+      assert.equal((await request(`/api/checklists/${personal.data.id}`)).status, 404);
+      assert.equal((await as('valid-dave')(`/api/trips/${tripId}/checklists`)).status, 404);
+
+      // Items: assign only to people in the trip; personal lists can't be assigned.
+      assert.equal((await request(`/api/checklists/${listId}/items`, { method: 'POST', body: { items: [{ text: 'Camera', assigned_to: dave }] } })).status, 400);
+      const withCamera = await request(`/api/checklists/${listId}/items`, { method: 'POST', body: { items: [{ text: 'Camera', assigned_to: carol }] } });
+      const camera = withCamera.data.items.find((item) => item.text === 'Camera');
+      assert.equal((await as('valid-carol')(`/api/checklists/${personal.data.id}/items`, { method: 'POST', body: { items: [{ text: 'Book', assigned_to: bob }] } })).status, 400);
+
+      // The viewer ticks the item assigned to her, but nothing else.
+      const ticked = await as('valid-carol')(`/api/checklists/${listId}/items/${camera.id}`, { method: 'PATCH', body: { checked: true } });
+      assert.equal(ticked.status, 200);
+      const tickedCamera = ticked.data.items.find((item) => item.id === camera.id);
+      assert.equal(tickedCamera.checked, true);
+      assert.equal(tickedCamera.checked_by, carol);
+      assert.equal((await as('valid-carol')(`/api/checklists/${listId}/items/${camera.id}`, { method: 'PATCH', body: { text: 'Big camera' } })).status, 403);
+      const other = created.data.items[0];
+      assert.equal((await as('valid-carol')(`/api/checklists/${listId}/items/${other.id}`, { method: 'PATCH', body: { checked: true } })).status, 403);
+
+      // A template added later brings only what is missing; untick all; rename; delete.
+      const before = (await request(`/api/checklists/${listId}`)).data.items.length;
+      const withCity = await request(`/api/checklists/${listId}/items`, { method: 'POST', body: { template: 'city' } });
+      assert.ok(withCity.data.items.length > before);
+      assert.equal((await request(`/api/checklists/${listId}/items`, { method: 'POST', body: { template: 'city' } })).data.items.length, withCity.data.items.length);
+      const reset = await request(`/api/checklists/${listId}/reset`, { method: 'POST' });
+      assert.ok(reset.data.items.every((item) => item.checked === false));
+      assert.equal((await as('valid-carol')(`/api/checklists/${listId}`, { method: 'PATCH', body: { title: 'Mine' } })).status, 403);
+      assert.equal((await request(`/api/checklists/${listId}`, { method: 'PATCH', body: { title: 'Rome bag' } })).data.title, 'Rome bag');
+      assert.equal((await request(`/api/checklists/${listId}/items/${camera.id}`, { method: 'DELETE' })).data.items.some((item) => item.id === camera.id), false);
+      assert.equal((await as('valid-carol')(`/api/checklists/${listId}`, { method: 'DELETE' })).status, 403);
+      assert.equal((await request(`/api/checklists/${listId}`, { method: 'DELETE' })).status, 204);
+      assert.equal((await request(`/api/checklists/${listId}`)).status, 404);
     });
   } finally {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));

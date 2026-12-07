@@ -4,6 +4,7 @@ import { login, register } from '../validators/auth.validator.js';
 import { createCountry, updateCountry } from '../validators/country.validator.js';
 import { createDiary, updateDiary } from '../validators/diary.validator.js';
 import { createExpense, updateExpense } from '../validators/expense.validator.js';
+import { addItems, createChecklist, updateChecklist, updateItem } from '../validators/checklist.validator.js';
 import { createInvite, updateMember } from '../validators/member.validator.js';
 import { updateProfile } from '../validators/profile.validator.js';
 import { createTrip, updateTrip } from '../validators/trip.validator.js';
@@ -31,6 +32,7 @@ const errors = {
 };
 const idParameter = { name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } };
 const userIdParameter = { name: 'userId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } };
+const itemIdParameter = { name: 'itemId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } };
 const inviteIdParameter = { name: 'inviteId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } };
 const tokenParameter = { name: 'token', in: 'path', required: true, schema: { type: 'string', pattern: '^[A-Za-z0-9_-]{43}$' }, description: 'The token from the invite link' };
 const pageParameters = [
@@ -130,6 +132,33 @@ export const openApiDocument = {
     '/api/invites/{token}/accept': {
       parameters: [tokenParameter],
       post: { tags: ['Sharing'], summary: 'Join the trip; someone already in it keeps their role', responses: { 200: ok('The trip with your role'), 400: errors[400], 401: errors[401], 404: errorResponse('Invalid, used up or expired link') } },
+    },
+    '/api/checklist-templates': {
+      get: { tags: ['Lists'], summary: 'Ready-made packing and to-do lists (Essentials, Beach, City break…)', responses: { 200: ok('Array of templates'), 401: errors[401] } },
+    },
+    '/api/trips/{id}/checklists': {
+      parameters: [idParameter],
+      get: { tags: ['Lists'], summary: 'The trip’s shared lists and my personal ones, with items and can_edit', responses: { 200: ok('Array of lists'), ...errors, 404: errorResponse('Trip not found') } },
+      post: { tags: ['Lists'], summary: 'Create a list, optionally from templates (shared: owner/editors; personal: anyone in the trip)', requestBody: body(createChecklist), responses: { 201: ok('The new list'), ...errors, 403: errorResponse('Role too low'), 404: errorResponse('Trip not found') } },
+    },
+    '/api/checklists/{id}': {
+      parameters: [idParameter],
+      get: { tags: ['Lists'], summary: 'One list with its items', responses: { 200: ok('List'), ...errors, 404: errorResponse('List not found') } },
+      patch: { tags: ['Lists'], summary: 'Rename a list', requestBody: body(updateChecklist), responses: { 200: ok('List'), ...errors, 403: errorResponse('Cannot change this list'), 404: errorResponse('List not found') } },
+      delete: { tags: ['Lists'], summary: 'Delete a list and its items', responses: { 204: { description: 'Deleted' }, ...errors, 403: errorResponse('Cannot change this list'), 404: errorResponse('List not found') } },
+    },
+    '/api/checklists/{id}/items': {
+      parameters: [idParameter],
+      post: { tags: ['Lists'], summary: 'Add up to 50 items, or a template’s items that are missing', requestBody: body(addItems), responses: { 201: ok('List'), ...errors, 403: errorResponse('Cannot change this list'), 404: errorResponse('List not found') } },
+    },
+    '/api/checklists/{id}/items/{itemId}': {
+      parameters: [idParameter, itemIdParameter],
+      patch: { tags: ['Lists'], summary: 'Edit or tick an item (viewers may tick items assigned to them)', requestBody: body(updateItem), responses: { 200: ok('List'), ...errors, 403: errorResponse('Cannot change this item'), 404: errorResponse('Item not found') } },
+      delete: { tags: ['Lists'], summary: 'Delete an item', responses: { 200: ok('List'), ...errors, 403: errorResponse('Cannot change this list'), 404: errorResponse('Item not found') } },
+    },
+    '/api/checklists/{id}/reset': {
+      parameters: [idParameter],
+      post: { tags: ['Lists'], summary: 'Untick every item', responses: { 200: ok('List'), ...errors, 403: errorResponse('Cannot change this list'), 404: errorResponse('List not found') } },
     },
     '/api/profile': {
       get: { tags: ['Profile'], summary: 'Get my profile', responses: { 200: ok('Profile'), 401: errors[401] } },

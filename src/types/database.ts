@@ -393,6 +393,81 @@ export type Database = {
         };
         Relationships: [];
       };
+      checklists: {
+        Row: {
+          id: string;
+          trip_id: string;
+          user_id: string;
+          title: string;
+          kind: string;
+          personal: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          trip_id: string;
+          user_id?: string;
+          title: string;
+          kind?: string;
+          personal?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          trip_id?: string;
+          user_id?: string;
+          title?: string;
+          kind?: string;
+          personal?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      checklist_items: {
+        Row: {
+          id: string;
+          checklist_id: string;
+          text: string;
+          quantity: number;
+          category: string | null;
+          assigned_to: string | null;
+          checked: boolean;
+          checked_by: string | null;
+          checked_at: string | null;
+          sort_order: number;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          checklist_id: string;
+          text: string;
+          quantity?: number;
+          category?: string | null;
+          assigned_to?: string | null;
+          checked?: boolean;
+          checked_by?: string | null;
+          checked_at?: string | null;
+          sort_order?: number;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          checklist_id?: string;
+          text?: string;
+          quantity?: number;
+          category?: string | null;
+          assigned_to?: string | null;
+          checked?: boolean;
+          checked_by?: string | null;
+          checked_at?: string | null;
+          sort_order?: number;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: { [_ in never]: never };
     Functions: {
@@ -401,6 +476,7 @@ export type Database = {
       list_trip_members: { Args: { p_trip_id: string }; Returns: { user_id: string; email: string | null; role: string; joined_at: string }[] };
       preview_trip_invite: { Args: { p_token_hash: string }; Returns: { trip_id: string; title: string; destination: string; start_date: string; end_date: string; role: string; expires_at: string; already_member: boolean }[] };
       accept_trip_invite: { Args: { p_token_hash: string }; Returns: { trip_id: string; role: string }[] };
+      checklist_access: { Args: { p_checklist_id: string }; Returns: string | null };
     };
     Enums: { [_ in never]: never };
     CompositeTypes: { [_ in never]: never };
