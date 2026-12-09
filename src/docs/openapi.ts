@@ -1,3 +1,4 @@
+import { aiChatRequest, aiPlanRequest } from '../validators/ai.validator.js';
 import { z } from 'zod';
 import { createActivity, updateActivity } from '../validators/activity.validator.js';
 import { login, register } from '../validators/auth.validator.js';
@@ -251,6 +252,22 @@ export const openApiDocument = {
     '/api/trips/{id}/settlements': {
       parameters: [idParameter],
       post: { tags: ['Spending'], summary: 'Record a payback between two people (viewers: only payments they made or received)', requestBody: body(createSettlement), responses: { 201: ok('Settlement (an expense with is_settlement: true)'), ...errors, 403: errorResponse('Role too low'), 404: errorResponse('Trip not found') } },
+    },
+    '/api/trips/{id}/ai/plan': {
+      parameters: [idParameter],
+      post: {
+        tags: ['AI'], summary: 'Suggested plan items from Google Gemini (editors and owner; 10 AI requests a minute). Nothing is saved: add the ones you like with POST /api/activities',
+        requestBody: body(aiPlanRequest),
+        responses: { 200: ok('{ summary, items: [{ category, title, description, activity_date, start_time, cost }] }'), ...errors, 403: errorResponse('Role too low'), 404: errorResponse('Trip not found'), 429: errorResponse('Too many requests or the free AI limit is reached'), 502: errorResponse('The AI did not answer'), 503: errorResponse('AI is not set up on this server') },
+      },
+    },
+    '/api/trips/{id}/ai/chat': {
+      parameters: [idParameter],
+      post: {
+        tags: ['AI'], summary: 'Ask the trip assistant (any member). The app keeps the conversation and sends the last 20 messages; proposals are only given to editors',
+        requestBody: body(aiChatRequest),
+        responses: { 200: ok('{ reply, proposals: [plan item suggestions] }'), ...errors, 404: errorResponse('Trip not found'), 429: errorResponse('Too many requests or the free AI limit is reached'), 502: errorResponse('The AI did not answer'), 503: errorResponse('AI is not set up on this server') },
+      },
     },
     '/api/currencies/rate': {
       get: {

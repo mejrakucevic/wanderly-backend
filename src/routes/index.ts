@@ -12,6 +12,7 @@ import exploreRoutes from './explore.routes.js';
 import * as city from '../controllers/city.controller.js';
 import * as balance from '../controllers/balance.controller.js';
 import * as social from '../controllers/social.controller.js';
+import * as ai from '../controllers/ai.controller.js';
 import * as checklist from '../controllers/checklist.controller.js';
 import countryRoutes from './country.routes.js';
 import diaryRoutes from './diary.routes.js';
@@ -30,6 +31,13 @@ export function apiRoutes(createDb: CreateDb) {
 
   router.use(authenticate);
   router.get('/me', createAuthController(createDb).me);
+  // AI planner and chat (Google Gemini free tier): few requests per user, so the free quota lasts.
+  const aiLimit = rateLimit({
+    max: 10, windowMs: 60_000, key: (_req, res) => (res as AuthResponse).locals.user.id,
+    message: 'Too many AI requests. Wait a minute and try again.',
+  });
+  router.post('/trips/:id/ai/plan', aiLimit, ai.plan);
+  router.post('/trips/:id/ai/chat', aiLimit, ai.chat);
   router.use('/trips', tripRoutes);
   router.use('/diary-entries', diaryRoutes);
   router.use('/activities', activityRoutes);

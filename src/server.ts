@@ -1,8 +1,11 @@
 import { createApp } from './app.js';
 import { loadEnv } from './config/env.js';
 import { createSupabaseClient } from './config/supabase.js';
+import { configureAi, geminiProvider } from './services/ai/provider.js';
 
-const { supabaseUrl, supabaseKey, port, host, allowedOrigins } = loadEnv();
+const { supabaseUrl, supabaseKey, port, host, allowedOrigins, gemini } = loadEnv();
+// AI features (Google Gemini); without GEMINI_API_KEY they answer 503.
+if (gemini) configureAi(geminiProvider(gemini.apiKey, gemini.model));
 
 const app = createApp({
   createClient: (token) => createSupabaseClient(supabaseUrl, supabaseKey, token),

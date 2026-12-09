@@ -145,7 +145,20 @@ Ported from the Wanderly web backend. A trip can be shared with other people, wh
 - **Leaving:** a member leaves with `DELETE /api/trips/:id/members/<their own ID>`. The plan items and expenses they added stay in the trip; their diary entries stay theirs.
 - **Enforced twice:** the database enforces these rules with RLS and database functions (`20261204_trip_members.sql`), and the API checks them again before every query.
 
-The six other database tables have types but no API endpoints yet. File uploads, AI, expenses/location features, API hosting, and password recovery are future work. The existing database has not been changed by this repository split.
+The six other database tables have types but no API endpoints yet. API hosting, and password recovery are future work. The existing database has not been changed by this repository split.
+
+## AI trip planner and chat
+
+Uses Google Gemini through `@google/genai`. Put a free API key from [Google AI Studio](https://aistudio.google.com/apikey) in `.env` as `GEMINI_API_KEY` (never commit it). `GEMINI_MODEL` defaults to `gemini-4-hydrogen`, which is on the free tier. Without a key the two endpoints answer 503 and everything else works.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/api/trips/:id/ai/plan` | `{ wishes? }` → `{ summary, items }`: suggested plan items (editors and owner) |
+| POST | `/api/trips/:id/ai/chat` | `{ messages: [{ role: "user" \| "assistant", content }] }` (at most 20, last one the user's) → `{ reply, proposals }` (any member; only editors get proposals) |
+
+- **Nothing is saved.** The app adds the suggestions a person picks with `POST /api/activities`, so the normal checks apply. Suggestions outside the trip dates or with a wrong category are dropped.
+- **What Gemini sees:** the trip's title, destination, dates, currency, budget, notes, plan and spending totals. Never emails, user IDs or names of members. The chat history is kept by the app, not the server.
+- **Free tier:** Google may use what is sent to improve its products, and the app tells people that trip details go to Google. Each person can make 10 AI requests a minute; when Google's free quota runs out, the API answers 429.
 
 ## Checks
 

@@ -6,6 +6,9 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   HOST: z.string().default('0.0.0.0'),
   CORS_ORIGINS: z.string().default('http://localhost:8081'),
+  // Optional: without a key the AI features answer 503 and everything else works.
+  GEMINI_API_KEY: z.string().min(1).optional(),
+  GEMINI_MODEL: z.string().regex(/^[a-z0-9.-]+$/).default('gemini-4-hydrogen'),
 });
 
 /** Reads and checks .env values. The server refuses to start with a wrong configuration. */
@@ -24,6 +27,7 @@ export function loadEnv() {
     supabaseKey: env.data.SUPABASE_PUBLISHABLE_KEY,
     port: env.data.PORT,
     host: env.data.HOST,
+    gemini: env.data.GEMINI_API_KEY ? { apiKey: env.data.GEMINI_API_KEY, model: env.data.GEMINI_MODEL } : null,
     allowedOrigins: env.data.CORS_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean),
   };
 }
