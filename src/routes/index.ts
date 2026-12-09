@@ -11,6 +11,7 @@ import cityRoutes from './city.routes.js';
 import exploreRoutes from './explore.routes.js';
 import * as city from '../controllers/city.controller.js';
 import * as balance from '../controllers/balance.controller.js';
+import * as social from '../controllers/social.controller.js';
 import * as checklist from '../controllers/checklist.controller.js';
 import countryRoutes from './country.routes.js';
 import diaryRoutes from './diary.routes.js';
@@ -48,5 +49,14 @@ export function apiRoutes(createDb: CreateDb) {
   router.get('/places/lookup', placeLimit, city.lookup);
   router.use('/explore', exploreRoutes);
   router.get('/currencies/rate', balance.rate);
+
+  // The Wanderly feed and people search.
+  const searchLimit = rateLimit({
+    max: 60, windowMs: 60_000, key: (_req, res) => (res as AuthResponse).locals.user.id,
+    message: 'Too many searches. Wait a moment and try again.',
+  });
+  router.get('/feed', social.feed);
+  router.get('/people', searchLimit, social.search);
+  router.get('/people/:id', social.person);
   return router;
 }

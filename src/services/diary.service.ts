@@ -7,6 +7,22 @@ import { accessibleTripIds, getTripAccess, requireTripRole } from './access.serv
 import { requireOwnedLocation } from './ownership.service.js';
 
 const NOT_FOUND = 'Diary entry not found.';
+const FEED_NEEDS_PUBLIC = 'Only public entries can be posted to the feed. Set "Who can read it" to Public.';
+
+/**
+ * Turns `in_feed` into `posted_at`: posting needs a public entry and keeps the first posting time;
+ * taking it off, or making the entry less than public, removes it from the feed. (The database
+ * enforces the same: posted_at only on public entries.)
+ */
+function feedChange(input: { in_feed?: boolean; visibility?: string }, current?: { visibility: string; posted_at: string | null }) {
+  const visibility = input.visibility ?? current?.visibility ?? 'private';
+  if (input.in_feed === true) {
+    if (visibility !== 'public') throw new ApiError(400, FEED_NEEDS_PUBLIC);
+    return { posted_at: current?.posted_at ?? new Date().toISOString() };
+  }
+  if (input.in_feed === false || visibility !== 'public') return { posted_at: null };
+  return {};
+}
 const LINKED_TRIP_NOT_FOUND = 'The linked trip was not found.';
 
 /**
@@ -43,7 +59,8 @@ export async function getEntry(db: Db, userId: string, id: string) {
 export async function createEntry(db: Db, userId: string, input: CreateDiary) {
   await requireTripRole(db, userId, input.trip_id, 'viewer', LINKED_TRIP_NOT_FOUND);
   if (input.location_id) await requireOwnedLocation(db, userId, input.location_id);
-  const { data, error } = await db.from('diary_entries').insert({ ...input, user_id: userId }).select().single();
+  const { in_feed: _inFeed, ...fields } = input;
+  const { data, error } = await db.from('diary_entries').insert({ ...fields, ...feedChange(input), user_id: userId }).select().single();
   throwIfDbError(error);
   return data;
 }
@@ -51,7 +68,15 @@ export async function createEntry(db: Db, userId: string, input: CreateDiary) {
 export async function updateEntry(db: Db, userId: string, id: string, input: UpdateDiary) {
   if (input.trip_id) await requireTripRole(db, userId, input.trip_id, 'viewer', LINKED_TRIP_NOT_FOUND);
   if (input.location_id) await requireOwnedLocation(db, userId, input.location_id);
-  const { data, error } = await db.from('diary_entries').update(input).eq('id', id).eq('user_id', userId).select().maybeSingle();
+  const { in_feed: _inFeed, ...fields } = input;
+  let feed = {};
+  if (input.in_feed !== undefined || input.visibility !== undefined) {
+    const current = await db.from('diary_entries').select('visibility,posted_at').eq('id', id).eq('user_id', userId).maybeSingle();
+    throwIfDbError(current.error);
+    if (!current.data) throw new ApiError(404, NOT_FOUND);
+    feed = feedChange(input, current.data);
+  }
+  const { data, error } = await db.from('diary_entries').update({ ...fields, ...feed }).eq('id', id).eq('user_id', userId).select().maybeSingle();
   throwIfDbError(error);
   if (!data) throw new ApiError(404, NOT_FOUND);
   return data;

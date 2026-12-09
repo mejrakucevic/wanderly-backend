@@ -20,6 +20,8 @@ export async function updateProfile(db: Db, userId: string, input: UpdateProfile
     }
   }
   const { data, error } = await db.from('profiles').upsert({ ...input, id: userId }, { onConflict: 'id' }).select().single();
+  // Usernames are unique (profiles_username_unique); the only other unique key is the ID.
+  if (error?.code === '23505') throw new ApiError(409, 'This username is taken.');
   throwIfDbError(error);
   return data;
 }

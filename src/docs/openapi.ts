@@ -272,6 +272,24 @@ export const openApiDocument = {
         responses: { 200: ok('[{ name, address, lat, lng, country_code, provider_id, kind }]'), ...errors, 429: errorResponse('Too many searches'), 503: errorResponse('Place search unavailable') },
       },
     },
+    '/api/feed': {
+      get: {
+        tags: ['Feed'], summary: 'Posted public diary entries, newest first: { id, title, content, entry_date, place, posted_at, mine, author, photos }',
+        parameters: [
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 50, default: 20 } },
+          { name: 'before', in: 'query', description: 'posted_at of the last post shown (older posts)', schema: { type: 'string', format: 'date-time' } },
+          { name: 'author', in: 'query', description: 'Only this person\u2019s posts', schema: { type: 'string', format: 'uuid' } },
+        ],
+        responses: { 200: ok('Array of posts'), ...errors },
+      },
+    },
+    '/api/people': {
+      get: { tags: ['Feed'], summary: 'People who have posted, by name or username (at least 2 characters; 60 searches a minute)', parameters: [{ name: 'q', in: 'query', required: true, schema: { type: 'string', minLength: 2, maxLength: 50 } }], responses: { 200: ok('[{ id, name, username, avatar_url, posts }]'), ...errors, 429: errorResponse('Too many searches') } },
+    },
+    '/api/people/{id}': {
+      parameters: [idParameter],
+      get: { tags: ['Feed'], summary: 'A person\u2019s public profile (only once they have posted, or yourself)', responses: { 200: ok('{ id, name, username, avatar_url, bio, posts }'), ...errors, 404: errorResponse('This person has no public posts.') } },
+    },
     '/api/profile': {
       get: { tags: ['Profile'], summary: 'Get my profile', responses: { 200: ok('Profile'), 401: errors[401] } },
       patch: { tags: ['Profile'], summary: 'Update my profile', requestBody: body(updateProfile), responses: { 200: ok('Updated profile'), ...errors, 409: errorResponse('Username taken') } },

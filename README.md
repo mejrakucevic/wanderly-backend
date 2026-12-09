@@ -101,6 +101,9 @@ Except for `/api/auth/register` and `/api/auth/login`, all `/api` endpoints requ
 | GET | `/api/explore/places/:title` | A city or place by English Wikipedia title: description, photo, weather |
 | GET | `/api/explore/holidays?countries=IT,JP&days=90` | Upcoming public holidays in up to 10 countries, soonest first |
 | GET | `/api/explore/cover?destination=Lisbon,%20Portugal` | A photo for a trip without its own cover: the destination city on Wikipedia ("City, Country" first, must have coordinates), else its country's capital; flags, coats of arms and maps are skipped; 1280 px thumbnail; `{ image: null }` when none. Nothing is stored |
+| GET | `/api/feed?limit=20&before=<posted_at>&author=<user id>` | Posted public diary entries, newest first: `{ id, title, content, entry_date, place, posted_at, mine, author: { id, name, username, avatar_url }, photos: [{ id, url }] }`; never emails, trips or other entries. Post with `in_feed: true` on a public diary entry (400 otherwise); `in_feed: false`, or making it less than public, takes it off |
+| GET | `/api/people?q=` | People who have posted, by name or username (2+ characters, leading "@" ignored, plain text); at most 20; 60 searches a minute |
+| GET | `/api/people/:id` | `{ id, name, username, avatar_url, bio, posts }`; 404 "This person has no public posts." unless they posted (or it is you) |
 | GET / POST | `/api/diary-entries/:id/photos` | Photos of an entry with one-hour links; the author registers a photo uploaded to `trip-photos/<trip id>/<own id>/<file>` (at most 10) |
 | DELETE | `/api/diary-entries/:id/photos/:photoId` | Remove a photo and its file (author only) |
 | GET / POST | `/api/trips/:id/share-links` | Public read-only links (owner only): list without tokens, with `view_count` and `last_viewed_at`; create `{ label?, show_plan?, show_diary?, expires_in_days? (1–365) }` returns the token once |
@@ -186,6 +189,7 @@ New schema changes live in `supabase/migrations/` and are applied by hand in the
 | `20261211_share_links.sql` | Public share links: `trip_share_links` (owner-only RLS, SHA-256 token hash, view count), `public_trip()` and `public_trip_cover()` for visitors without an account, diary visibility `public`, and a Storage rule that lets visitors load only a shared trip's cover. Needs `20261204` and `20261210`. |
 | `20261212_group_expenses.sql` | Group spending: expense `currency`, `paid_by`, `split_type`, `shares` (jsonb), `amount_in_base` and the frozen rate (`fx_*`), `is_settlement`; viewers may insert their own paybacks; `exchange_rates` cache with own rows per user. Needs `20261204`. |
 | `20261213_places.sql` | `place` (jsonb, shape checked) on `trip_activities` and `diary_entries`; share links show pins (name, address, coordinates; no `provider_id`). Run after `20261211` (it replaces `public_trip()`). |
+| `20261214_feed.sql` | Feed: `diary_entries.posted_at` (only on public entries; a trigger clears it when an entry stops being public), unique usernames (ignoring case; fails if two profiles already share one), `feed_posts()`, `feed_photos()`, `search_people()`, `public_person()` returning only listed fields, and Storage rules so signed-in users can load posted photos and posters' profile photos. Needs `20261207`, `20261210`, `20261211`, `20261213`. |
 
 `20261204_trip_members.sql` changes the following:
 

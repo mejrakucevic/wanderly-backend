@@ -672,6 +672,13 @@
         "column_default":  null
     },
     {
+        "table_name":  "diary_entries",
+        "column_name":  "posted_at",
+        "data_type":  "timestamp with time zone",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
         "table_name":  "trip_members",
         "column_name":  "trip_id",
         "data_type":  "uuid",

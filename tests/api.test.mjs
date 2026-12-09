@@ -122,6 +122,33 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
             diary: link.show_diary ? tables.diary_entries.filter((e) => e.trip_id === trip.id && e.visibility === 'public').map((e) => ({ title: e.title, content: e.content ?? '', entry_date: e.entry_date, place: e.place ? { name: e.place.name, address: e.place.address ?? null, lat: e.place.lat, lng: e.place.lng } : null })) : null,
           }, error: null };
         }
+        // The feed functions from supabase/migrations/20261214_feed.sql.
+        const posted = () => tables.diary_entries.filter((e) => e.posted_at && e.visibility === 'public');
+        const profileOf = (id) => tables.profiles.find((p) => p.id === id) ?? {};
+        if (name === 'feed_posts') {
+          const rows = posted()
+            .filter((e) => (!args.p_before || e.posted_at < args.p_before) && (!args.p_author || e.user_id === args.p_author))
+            .sort((a, b) => b.posted_at.localeCompare(a.posted_at) || b.id.localeCompare(a.id))
+            .slice(0, args.p_limit)
+            .map((e) => ({ id: e.id, title: e.title, content: e.content ?? '', entry_date: e.entry_date, place: e.place ?? null, posted_at: e.posted_at, mine: e.user_id === me,
+              author_id: e.user_id, author_full_name: profileOf(e.user_id).full_name ?? null, author_username: profileOf(e.user_id).username ?? null, author_avatar_path: profileOf(e.user_id).avatar_path ?? null }));
+          return { data: rows, error: null };
+        }
+        if (name === 'feed_photos') {
+          const ids = new Set(posted().map((e) => e.id));
+          return { data: tables.diary_photos.filter((p) => args.p_entry_ids.includes(p.entry_id) && ids.has(p.entry_id)).map((p) => ({ id: p.id, entry_id: p.entry_id, storage_path: p.storage_path })), error: null };
+        }
+        const postsBy = (id) => posted().filter((e) => e.user_id === id).length;
+        if (name === 'search_people') {
+          const q = args.p_query.toLowerCase();
+          return { data: tables.profiles.filter((p) => postsBy(p.id) > 0 && ((p.full_name ?? '').toLowerCase().includes(q) || (p.username ?? '').toLowerCase().includes(q)))
+            .map((p) => ({ id: p.id, full_name: p.full_name ?? null, username: p.username ?? null, avatar_path: p.avatar_path ?? null, posts: postsBy(p.id) })), error: null };
+        }
+        if (name === 'public_person') {
+          if (args.p_id !== me && !postsBy(args.p_id)) return { data: [], error: null };
+          const p = profileOf(args.p_id);
+          return { data: [{ id: args.p_id, full_name: p.full_name ?? null, username: p.username ?? null, avatar_path: p.avatar_path ?? null, bio: p.bio ?? null, posts: postsBy(args.p_id) }], error: null };
+        }
         if (name === 'public_trip_cover') {
           const link = tables.trip_share_links.find((l) => l.token_hash === args.p_token_hash && (!l.expires_at || l.expires_at > new Date().toISOString()));
           return { data: link ? tables.trips.find((row) => row.id === link.trip_id)?.cover_image_path ?? null : null, error: null };
@@ -164,6 +191,8 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
             tables[table].push(...rows);
           } else if (table === 'user_cities' && operation === 'insert' && tables.user_cities.some((row) => row.user_id === payload.user_id && row.place_id === payload.place_id)) {
             return { data: null, error: { code: '23505' } }; // unique (user_id, place_id)
+          } else if (table === 'profiles' && operation === 'upsert' && payload.username && tables.profiles.some((row) => row.id !== payload.id && row.username?.toLowerCase() === payload.username.toLowerCase())) {
+            return { data: null, error: { code: '23505' } }; // profiles_username_unique
           } else if (operation === 'insert' || operation === 'upsert') {
             const existing = operation === 'upsert' ? tables[table].find((row) => row.id === payload.id) : null;
             const row = existing ?? { id: `00000000-0000-4000-8000-${String(nextId++).padStart(12, '0')}`, ...(table === 'trip_invites' ? { uses: 0, created_at: new Date(Date.now() + nextId).toISOString() } : {}) };
@@ -217,7 +246,7 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       assert.match(await page.text(), /swagger-ui/);
       const { openApiDocument } = await import('../dist/docs/openapi.js');
       const operations = Object.values(openApiDocument.paths).flatMap((item) => Object.keys(item).filter((key) => key !== 'parameters'));
-      assert.equal(operations.length, 73); // 72 API routes + /health
+      assert.equal(operations.length, 76); // 75 API routes + /health
       const tripBody = openApiDocument.paths['/api/trips'].post.requestBody.content['application/json'].schema;
       assert.deepEqual(tripBody.required.sort(), ['destination', 'end_date', 'start_date', 'title']);
       assert.equal(tripBody.additionalProperties, false);
@@ -637,6 +666,68 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       assert.equal((await request('/api/explore/cover?destination=Oslo', { token: null })).status, 401);
       assert.ok(asked.every((url) => !url.includes(alice) && !url.includes('example.com')));
       clearExternalCache();
+    });
+    await t.test('feed: posting on purpose, public only, no private data; people search and profiles', async () => {
+      const trip = (await request('/api/trips', { method: 'POST', body: { title: 'Secret trip name', destination: 'Hidden place', start_date: '2027-04-01', end_date: '2027-04-05' } })).data;
+      const entry = (body) => request('/api/diary-entries', { method: 'POST', body: { trip_id: trip.id, entry_date: '2027-04-02', ...body } });
+      const feed = (query = '', token = 'valid-bob') => request(`/api/feed${query}`, { token });
+
+      // Only public entries can be posted, and being public is not enough by itself.
+      const notPublic = await entry({ title: 'Mine', visibility: 'trip', in_feed: true });
+      assert.equal(notPublic.status, 400);
+      assert.equal(notPublic.data.error, 'Only public entries can be posted to the feed. Set "Who can read it" to Public.');
+      const quiet = await entry({ title: 'Just public', visibility: 'public' });
+      assert.equal(quiet.data.posted_at ?? null, null);
+      const first = await entry({ title: 'Sunrise', content: 'Wow', visibility: 'public', in_feed: true });
+      assert.ok(first.data.posted_at);
+      const photoPath = `${trip.id}/${alice}/sun.jpg`;
+      tables.diary_photos.push({ id: '00000000-0000-4000-8000-00000000aaaa', entry_id: first.data.id, user_id: alice, storage_path: photoPath, sort_order: 0 });
+      tables.profiles.find((p) => p.id === alice).avatar_path = `${alice}/me.jpg`;
+
+      const shown = await feed();
+      assert.equal(shown.status, 200);
+      assert.deepEqual(shown.data.map((p) => p.title), ['Sunrise']);
+      const post = shown.data[0];
+      assert.deepEqual(Object.keys(post).sort(), ['author', 'content', 'entry_date', 'id', 'mine', 'photos', 'place', 'posted_at', 'title']);
+      assert.deepEqual(Object.keys(post.author).sort(), ['avatar_url', 'id', 'name', 'username']);
+      const aliceName = tables.profiles.find((p) => p.id === alice).full_name;
+      assert.equal(post.author.name, aliceName);
+      assert.equal(post.mine, false);
+      assert.equal(post.photos[0].url, `https://signed.example/${photoPath}`);
+      const text = JSON.stringify(shown.data.map(({ photos, author, ...rest }) => ({ ...rest, author: { ...author, avatar_url: null }, photos: photos.length })));
+      assert.doesNotMatch(text, /example\.com|Secret trip|Hidden place|Just public|trip_id/);
+      assert.doesNotMatch(text, new RegExp(trip.id));
+
+      // Newest first, in pages; posting again keeps the first time; off the feed by choice or by privacy.
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      const second = await entry({ title: 'Sunset', visibility: 'public', in_feed: true });
+      assert.deepEqual((await feed()).data.map((p) => p.title), ['Sunset', 'Sunrise']);
+      const page1 = await feed('?limit=1');
+      assert.deepEqual(page1.data.map((p) => p.title), ['Sunset']);
+      assert.deepEqual((await feed(`?limit=1&before=${encodeURIComponent(page1.data[0].posted_at)}`)).data.map((p) => p.title), ['Sunrise']);
+      assert.deepEqual((await feed(`?author=${bob}`)).data, []);
+      const again = await request(`/api/diary-entries/${first.data.id}`, { method: 'PATCH', body: { in_feed: true } });
+      assert.equal(again.data.posted_at, first.data.posted_at);
+      await request(`/api/diary-entries/${second.data.id}`, { method: 'PATCH', body: { in_feed: false } });
+      await request(`/api/diary-entries/${first.data.id}`, { method: 'PATCH', body: { visibility: 'trip' } });
+      assert.deepEqual((await feed()).data, []);
+      await request(`/api/diary-entries/${first.data.id}`, { method: 'PATCH', body: { visibility: 'public', in_feed: true } });
+
+      // People: findable by name or @username once they have posted; plain text, not patterns.
+      assert.equal((await request('/api/profile', { method: 'PATCH', body: { username: 'alice_travels', bio: 'Sunrises' } })).status, 200);
+      assert.equal((await request('/api/profile', { token: 'valid-bob', method: 'PATCH', body: { username: 'Alice_Travels' } })).data.error, 'This username is taken.');
+      const people = await request('/api/people?q=@alice', { token: 'valid-bob' });
+      assert.deepEqual(people.data.map((p) => [p.name, p.username, p.posts]), [[aliceName, 'alice_travels', 1]]);
+      assert.deepEqual(Object.keys(people.data[0]).sort(), ['avatar_url', 'id', 'name', 'posts', 'username']);
+      assert.deepEqual((await request('/api/people?q=bob', { token: 'valid-carol' })).data, []); // no posts, not findable
+      assert.deepEqual((await request('/api/people?q=%25', { token: 'valid-carol' })).status, 400);
+      assert.deepEqual((await request('/api/people?q=a%25', { token: 'valid-carol' })).data, []);
+      assert.equal((await request('/api/people?q=a', { token: 'valid-carol' })).status, 400);
+      const profile = await request(`/api/people/${alice}`, { token: 'valid-bob' });
+      assert.deepEqual([profile.data.bio, profile.data.posts], ['Sunrises', 1]);
+      assert.equal((await request(`/api/people/${bob}`, { token: 'valid-carol' })).data.error, 'This person has no public posts.');
+      assert.equal((await request(`/api/people/${bob}`, { token: 'valid-bob' })).status, 200); // yourself
+      assert.equal((await request('/api/feed', { token: null })).status, 401);
     });
     await t.test('group spending: splits in whole cents, currencies, balances and paybacks', async () => {
       let ratesDown = false;

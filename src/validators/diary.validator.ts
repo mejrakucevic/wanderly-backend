@@ -10,6 +10,8 @@ export const createDiary = z.strictObject({
   // private (default): only you. trip: everyone in the trip. public: the trip, and share links that show the diary.
   visibility: z.enum(['private', 'trip', 'public']).optional(),
   place: place.nullable().optional(),
+  // Post to the Wanderly feed (needs visibility public), or take it off with false.
+  in_feed: z.boolean().optional(),
 });
 export const updateDiary = createDiary.partial().refine(notEmpty, NOT_EMPTY_MESSAGE);
 export type CreateDiary = z.infer<typeof createDiary>;

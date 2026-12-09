@@ -76,5 +76,64 @@
     },
     "returns": "text",
     "nullable": true
+  },
+  {
+    "name": "feed_posts",
+    "args": {
+      "p_limit": "integer",
+      "p_before": "timestamp with time zone?",
+      "p_author": "uuid?"
+    },
+    "returns": {
+      "id": "uuid",
+      "title": "text",
+      "content": "text",
+      "entry_date": "date",
+      "place": "jsonb?",
+      "posted_at": "timestamp with time zone",
+      "mine": "boolean",
+      "author_id": "uuid",
+      "author_full_name": "text?",
+      "author_username": "text?",
+      "author_avatar_path": "text?"
+    }
+  },
+  {
+    "name": "feed_photos",
+    "args": {
+      "p_entry_ids": "uuid[]"
+    },
+    "returns": {
+      "id": "uuid",
+      "entry_id": "uuid",
+      "storage_path": "text"
+    }
+  },
+  {
+    "name": "search_people",
+    "args": {
+      "p_query": "text"
+    },
+    "returns": {
+      "id": "uuid",
+      "full_name": "text?",
+      "username": "text?",
+      "avatar_path": "text?",
+      "posts": "integer"
+    }
+  },
+  {
+    "name": "public_person",
+    "args": {
+      "p_id": "uuid"
+    },
+    "returns": {
+      "id": "uuid",
+      "full_name": "text?",
+      "username": "text?",
+      "avatar_path": "text?",
+      "bio": "text?",
+      "posts": "integer"
+    }
   }
 ]

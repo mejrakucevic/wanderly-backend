@@ -16,6 +16,7 @@ export type Database = {
           updated_at: string;
           visibility: string;
           place: unknown | null;
+          posted_at: string | null;
         };
         Insert: {
           id?: string;
@@ -29,6 +30,7 @@ export type Database = {
           updated_at?: string;
           visibility?: string;
           place?: unknown | null;
+          posted_at?: string | null;
         };
         Update: {
           id?: string;
@@ -42,6 +44,7 @@ export type Database = {
           updated_at?: string;
           visibility?: string;
           place?: unknown | null;
+          posted_at?: string | null;
         };
         Relationships: [];
       };
@@ -635,6 +638,10 @@ export type Database = {
       checklist_access: { Args: { p_checklist_id: string }; Returns: string | null };
       public_trip: { Args: { p_token_hash: string }; Returns: unknown | null };
       public_trip_cover: { Args: { p_token_hash: string }; Returns: string | null };
+      feed_posts: { Args: { p_limit: number; p_before: string | null; p_author: string | null }; Returns: { id: string; title: string; content: string; entry_date: string; place: unknown | null; posted_at: string; mine: boolean; author_id: string; author_full_name: string | null; author_username: string | null; author_avatar_path: string | null }[] };
+      feed_photos: { Args: { p_entry_ids: string[] }; Returns: { id: string; entry_id: string; storage_path: string }[] };
+      search_people: { Args: { p_query: string }; Returns: { id: string; full_name: string | null; username: string | null; avatar_path: string | null; posts: number }[] };
+      public_person: { Args: { p_id: string }; Returns: { id: string; full_name: string | null; username: string | null; avatar_path: string | null; bio: string | null; posts: number }[] };
     };
     Enums: { [_ in never]: never };
     CompositeTypes: { [_ in never]: never };

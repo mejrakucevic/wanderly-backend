@@ -6,7 +6,7 @@ const columns = JSON.parse((await readFile(new URL('../supabase/schema/columns.j
 const types = {
   uuid: 'string', text: 'string', date: 'string',
   'timestamp with time zone': 'string', 'time without time zone': 'string',
-  numeric: 'number', integer: 'number', 'double precision': 'number', boolean: 'boolean', jsonb: 'unknown',
+  numeric: 'number', integer: 'number', 'double precision': 'number', boolean: 'boolean', jsonb: 'unknown', 'uuid[]': 'string[]',
 };
 const tables = [...new Set(columns.map((column) => column.table_name))];
 const lines = [
