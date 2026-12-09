@@ -5,6 +5,7 @@ import { throwIfDbError } from '../utils/database-error.js';
 import type { Page } from '../validators/common.validator.js';
 import type { CreateTrip, UpdateTrip } from '../validators/trip.validator.js';
 import { memberships, requireTripRole, withRole } from './access.service.js';
+import { repriceTripExpenses } from './expense.service.js';
 
 const NOT_FOUND = 'Trip not found.';
 
@@ -45,9 +46,12 @@ export async function updateTrip(db: Db, userId: string, id: string, input: Upda
   const { trip } = await requireTripRole(db, userId, id, 'owner', NOT_FOUND);
   checkDateOrder(input.start_date ?? trip.start_date, input.end_date ?? trip.end_date);
   if (input.cover_image_path) checkTripPhotoPath(input.cover_image_path, id, userId);
+  const oldCurrency = trip.currency;
   const { data, error } = await db.from('trips').update(input).eq('id', id).eq('user_id', userId).select().maybeSingle();
   throwIfDbError(error);
   if (!data) throw new ApiError(404, NOT_FOUND);
+  // Balances are kept in the trip currency, so every expense is converted again.
+  if (input.currency !== undefined && input.currency !== oldCurrency) await repriceTripExpenses(db, userId, data, oldCurrency);
   return withRole(data, 'owner');
 }
 

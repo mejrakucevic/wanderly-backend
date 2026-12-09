@@ -4,7 +4,7 @@ import type { Db } from '../types/api.js';
 import { ApiError } from '../utils/api-error.js';
 import { throwIfDbError } from '../utils/database-error.js';
 import type { AddItems, CreateChecklist, UpdateItem } from '../validators/checklist.validator.js';
-import { getTripAccess, requireTripRole, type TripRole } from './access.service.js';
+import { getTripAccess, requireTripRole, tripParticipantIds, type TripRole } from './access.service.js';
 
 /**
  * Packing and to-do lists of a trip (ported from the web backend).
@@ -53,13 +53,6 @@ async function findEditableList(db: Db, userId: string, id: string) {
   const found = await findList(db, userId, id);
   if (!canEdit(found.list, userId, found.role)) throw new ApiError(403, FORBIDDEN);
   return found;
-}
-
-/** Everyone in the trip: the owner and its members. */
-async function tripParticipantIds(db: Db, trip: { id: string; user_id: string }) {
-  const { data, error } = await db.from('trip_members').select('user_id').eq('trip_id', trip.id);
-  throwIfDbError(error);
-  return [trip.user_id, ...(data ?? []).map((row) => row.user_id)];
 }
 
 /** An item can only be given to someone in the trip, and only on shared lists. */

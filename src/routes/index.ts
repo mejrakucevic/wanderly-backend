@@ -9,6 +9,7 @@ import checklistRoutes from './checklist.routes.js';
 import cityRoutes from './city.routes.js';
 import exploreRoutes from './explore.routes.js';
 import * as city from '../controllers/city.controller.js';
+import * as balance from '../controllers/balance.controller.js';
 import * as checklist from '../controllers/checklist.controller.js';
 import countryRoutes from './country.routes.js';
 import diaryRoutes from './diary.routes.js';
@@ -39,5 +40,6 @@ export function apiRoutes(createDb: CreateDb) {
   router.use('/cities', cityRoutes);
   router.get('/places/search', city.searchPlaces);
   router.use('/explore', exploreRoutes);
+  router.get('/currencies/rate', balance.rate);
   return router;
 }

@@ -6,6 +6,7 @@ import { createDiary, updateDiary } from '../validators/diary.validator.js';
 import { createExpense, updateExpense } from '../validators/expense.validator.js';
 import { addPhotoBody } from '../controllers/photo.controller.js';
 import { createCity, updateCity } from '../validators/city.validator.js';
+import { createSettlement } from '../validators/expense.validator.js';
 import { addItems, createChecklist, updateChecklist, updateItem } from '../validators/checklist.validator.js';
 import { createInvite, updateMember } from '../validators/member.validator.js';
 import { createShareLink, updateShareLink } from '../validators/share-link.validator.js';
@@ -234,6 +235,21 @@ export const openApiDocument = {
     '/api/public/trips/{token}/cover': {
       parameters: [tokenParameter],
       get: { tags: ['Share links'], summary: 'The shared trip\u2019s cover image (no sign-in)', security: [], responses: { 200: { description: 'Image bytes' }, 404: errorResponse('No cover or invalid link') } },
+    },
+    '/api/trips/{id}/balances': {
+      parameters: [idParameter],
+      get: { tags: ['Spending'], summary: 'Per person paid, share and balance in the trip currency, and settle-up suggestions', responses: { 200: ok('{ currency, total_spent, members, settle_up }'), ...errors, 404: errorResponse('Trip not found') } },
+    },
+    '/api/trips/{id}/settlements': {
+      parameters: [idParameter],
+      post: { tags: ['Spending'], summary: 'Record a payback between two people (viewers: only payments they made or received)', requestBody: body(createSettlement), responses: { 201: ok('Settlement (an expense with is_settlement: true)'), ...errors, 403: errorResponse('Role too low'), 404: errorResponse('Trip not found') } },
+    },
+    '/api/currencies/rate': {
+      get: {
+        tags: ['Spending'], summary: 'Exchange rate preview (Frankfurter; EUR/BAM peg when it is down)',
+        parameters: ['from', 'to'].map((name) => ({ name, in: 'query', required: true, schema: { type: 'string', pattern: '^[A-Z]{3}$' } })).concat([{ name: 'date', in: 'query', required: false, schema: { type: 'string', format: 'date' } } as never]),
+        responses: { 200: ok('{ rate, rate_date, source }'), ...errors, 503: errorResponse('Rates unavailable: enter one yourself') },
+      },
     },
     '/api/profile': {
       get: { tags: ['Profile'], summary: 'Get my profile', responses: { 200: ok('Profile'), 401: errors[401] } },

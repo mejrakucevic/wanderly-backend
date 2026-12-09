@@ -13,7 +13,7 @@ export const users = {
   dave: '00000000-0000-4000-8000-000000000004',
 };
 // Created by the migrations themselves.
-const MIGRATION_TABLES = ['trip_members', 'trip_invites', 'checklists', 'checklist_items', 'user_cities', 'trip_share_links'];
+const MIGRATION_TABLES = ['trip_members', 'trip_invites', 'checklists', 'checklist_items', 'user_cities', 'trip_share_links', 'exchange_rates'];
 
 export const migration = (name) => readFile(new URL(`../../supabase/migrations/${name}`, import.meta.url), 'utf8');
 

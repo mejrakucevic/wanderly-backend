@@ -64,3 +64,10 @@ export async function accessibleTripIds(db: Db, userId: string) {
 export function withRole<T extends object>(trip: T, role: TripRole) {
   return { ...trip, role };
 }
+
+/** User IDs of everyone in the trip right now: the owner and all members. */
+export async function tripParticipantIds(db: Db, trip: { id: string; user_id: string }) {
+  const { data, error } = await db.from('trip_members').select('user_id').eq('trip_id', trip.id);
+  throwIfDbError(error);
+  return [trip.user_id, ...(data ?? []).map((row) => row.user_id)];
+}

@@ -70,7 +70,7 @@ test('exported columns and policies (not the hosted database)', async (t) => {
 
     await t.test('exported policies block cross-user reads and writes on every table when RLS is enabled', async () => {
       // Tables added by later migrations have their own rules and tests (trip-members and checklists migration tests).
-      for (const table of tables.filter((name) => !['trip_members', 'trip_invites', 'checklists', 'checklist_items', 'trip_share_links'].includes(name))) {
+      for (const table of tables.filter((name) => !['trip_members', 'trip_invites', 'checklists', 'checklist_items', 'trip_share_links', 'exchange_rates'].includes(name))) {
         await db.exec('reset role;');
         const tableColumns = columns.filter((column) => column.table_name === table);
         const values = {};

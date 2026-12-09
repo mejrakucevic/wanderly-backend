@@ -80,6 +80,16 @@ export type Database = {
           expense_date: string;
           created_at: string;
           updated_at: string;
+          currency: string | null;
+          paid_by: string | null;
+          split_type: string;
+          shares: unknown;
+          amount_in_base: number | null;
+          fx_base: string | null;
+          fx_rate: number | null;
+          fx_rate_date: string | null;
+          fx_source: string | null;
+          is_settlement: boolean;
         };
         Insert: {
           id?: string;
@@ -91,6 +101,16 @@ export type Database = {
           expense_date?: string;
           created_at?: string;
           updated_at?: string;
+          currency?: string | null;
+          paid_by?: string | null;
+          split_type?: string;
+          shares?: unknown;
+          amount_in_base?: number | null;
+          fx_base?: string | null;
+          fx_rate?: number | null;
+          fx_rate_date?: string | null;
+          fx_source?: string | null;
+          is_settlement?: boolean;
         };
         Update: {
           id?: string;
@@ -102,6 +122,16 @@ export type Database = {
           expense_date?: string;
           created_at?: string;
           updated_at?: string;
+          currency?: string | null;
+          paid_by?: string | null;
+          split_type?: string;
+          shares?: unknown;
+          amount_in_base?: number | null;
+          fx_base?: string | null;
+          fx_rate?: number | null;
+          fx_rate_date?: string | null;
+          fx_source?: string | null;
+          is_settlement?: boolean;
         };
         Relationships: [];
       };
@@ -548,6 +578,42 @@ export type Database = {
           expires_at?: string | null;
           view_count?: number;
           last_viewed_at?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      exchange_rates: {
+        Row: {
+          user_id: string;
+          base: string;
+          quote: string;
+          date: string;
+          rate: number;
+          rate_date: string;
+          source: string;
+          expires_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          user_id?: string;
+          base: string;
+          quote: string;
+          date: string;
+          rate: number;
+          rate_date: string;
+          source: string;
+          expires_at?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          user_id?: string;
+          base?: string;
+          quote?: string;
+          date?: string;
+          rate?: number;
+          rate_date?: string;
+          source?: string;
+          expires_at?: string | null;
           created_at?: string;
         };
         Relationships: [];

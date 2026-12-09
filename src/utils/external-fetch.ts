@@ -14,6 +14,11 @@ export function setExternalFetch(fn: typeof fetch) {
   fetchImpl = fn;
 }
 
+/** A plain GET for services whose error codes matter (no cache). Throws on network failure or timeout. */
+export function externalFetch(url: string, timeoutMs = TIMEOUT_MS) {
+  return fetchImpl(url, { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' }, signal: AbortSignal.timeout(timeoutMs) });
+}
+
 const cache = new Map<string, { expires: number; value: unknown }>();
 const MAX_CACHE_ENTRIES = 2000;
 

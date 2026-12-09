@@ -168,6 +168,76 @@
         "column_default":  "now()"
     },
     {
+        "table_name":  "expenses",
+        "column_name":  "currency",
+        "data_type":  "text",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
+        "table_name":  "expenses",
+        "column_name":  "paid_by",
+        "data_type":  "uuid",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
+        "table_name":  "expenses",
+        "column_name":  "split_type",
+        "data_type":  "text",
+        "is_nullable":  "NO",
+        "column_default":  "'equal'::text"
+    },
+    {
+        "table_name":  "expenses",
+        "column_name":  "shares",
+        "data_type":  "jsonb",
+        "is_nullable":  "NO",
+        "column_default":  "'[]'::jsonb"
+    },
+    {
+        "table_name":  "expenses",
+        "column_name":  "amount_in_base",
+        "data_type":  "numeric",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
+        "table_name":  "expenses",
+        "column_name":  "fx_base",
+        "data_type":  "text",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
+        "table_name":  "expenses",
+        "column_name":  "fx_rate",
+        "data_type":  "numeric",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
+        "table_name":  "expenses",
+        "column_name":  "fx_rate_date",
+        "data_type":  "date",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
+        "table_name":  "expenses",
+        "column_name":  "fx_source",
+        "data_type":  "text",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
+        "table_name":  "expenses",
+        "column_name":  "is_settlement",
+        "data_type":  "boolean",
+        "is_nullable":  "NO",
+        "column_default":  "false"
+    },
+    {
         "table_name":  "locations",
         "column_name":  "id",
         "data_type":  "uuid",
@@ -960,6 +1030,69 @@
     },
     {
         "table_name":  "trip_share_links",
+        "column_name":  "created_at",
+        "data_type":  "timestamp with time zone",
+        "is_nullable":  "NO",
+        "column_default":  "now()"
+    },
+    {
+        "table_name":  "exchange_rates",
+        "column_name":  "user_id",
+        "data_type":  "uuid",
+        "is_nullable":  "NO",
+        "column_default":  "auth.uid()"
+    },
+    {
+        "table_name":  "exchange_rates",
+        "column_name":  "base",
+        "data_type":  "text",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "exchange_rates",
+        "column_name":  "quote",
+        "data_type":  "text",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "exchange_rates",
+        "column_name":  "date",
+        "data_type":  "date",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "exchange_rates",
+        "column_name":  "rate",
+        "data_type":  "numeric",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "exchange_rates",
+        "column_name":  "rate_date",
+        "data_type":  "date",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "exchange_rates",
+        "column_name":  "source",
+        "data_type":  "text",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "exchange_rates",
+        "column_name":  "expires_at",
+        "data_type":  "timestamp with time zone",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
+        "table_name":  "exchange_rates",
         "column_name":  "created_at",
         "data_type":  "timestamp with time zone",
         "is_nullable":  "NO",
