@@ -11,17 +11,17 @@ const LINKED_TRIP_NOT_FOUND = 'The linked trip was not found.';
 
 /**
  * The diary is personal: everyone writes their own entries, which stay private unless the
- * author sets visibility to "trip". Only the author can change or delete an entry.
+ * author sets visibility to "trip" or "public" (public entries also appear on share links). Only the author can change or delete an entry.
  */
 export async function listEntries(db: Db, userId: string, { limit, offset }: Page, tripId?: string) {
   let query = db.from('diary_entries').select('*');
   if (tripId) {
     await requireTripRole(db, userId, tripId, 'viewer');
-    query = query.eq('trip_id', tripId).or(`user_id.eq.${userId},visibility.eq.trip`);
+    query = query.eq('trip_id', tripId).or(`user_id.eq.${userId},visibility.in.(trip,public)`);
   } else {
     const tripIds = await accessibleTripIds(db, userId);
     query = tripIds.length
-      ? query.or(`user_id.eq.${userId},and(visibility.eq.trip,trip_id.in.(${tripIds.join(',')}))`)
+      ? query.or(`user_id.eq.${userId},and(visibility.in.(trip,public),trip_id.in.(${tripIds.join(',')}))`)
       : query.eq('user_id', userId);
   }
   const { data, error } = await query.order('entry_date', { ascending: false }).order('id').range(offset, offset + limit - 1);
@@ -35,7 +35,7 @@ export async function getEntry(db: Db, userId: string, id: string) {
   if (!data) throw new ApiError(404, NOT_FOUND);
   if (data.user_id === userId) return data;
   // Another member's entry: only when shared with the trip and the user is still in the trip.
-  if (data.visibility === 'trip' && (await getTripAccess(db, userId, data.trip_id))) return data;
+  if ((data.visibility === 'trip' || data.visibility === 'public') && (await getTripAccess(db, userId, data.trip_id))) return data;
   throw new ApiError(404, NOT_FOUND);
 }
 

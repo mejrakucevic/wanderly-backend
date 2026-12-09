@@ -510,6 +510,48 @@ export type Database = {
         };
         Relationships: [];
       };
+      trip_share_links: {
+        Row: {
+          id: string;
+          trip_id: string;
+          token_hash: string;
+          created_by: string;
+          label: string | null;
+          show_plan: boolean;
+          show_diary: boolean;
+          expires_at: string | null;
+          view_count: number;
+          last_viewed_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          trip_id: string;
+          token_hash: string;
+          created_by?: string;
+          label?: string | null;
+          show_plan?: boolean;
+          show_diary?: boolean;
+          expires_at?: string | null;
+          view_count?: number;
+          last_viewed_at?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          trip_id?: string;
+          token_hash?: string;
+          created_by?: string;
+          label?: string | null;
+          show_plan?: boolean;
+          show_diary?: boolean;
+          expires_at?: string | null;
+          view_count?: number;
+          last_viewed_at?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: { [_ in never]: never };
     Functions: {
@@ -519,6 +561,8 @@ export type Database = {
       preview_trip_invite: { Args: { p_token_hash: string }; Returns: { trip_id: string; title: string; destination: string; start_date: string; end_date: string; role: string; expires_at: string; already_member: boolean }[] };
       accept_trip_invite: { Args: { p_token_hash: string }; Returns: { trip_id: string; role: string }[] };
       checklist_access: { Args: { p_checklist_id: string }; Returns: string | null };
+      public_trip: { Args: { p_token_hash: string }; Returns: unknown | null };
+      public_trip_cover: { Args: { p_token_hash: string }; Returns: string | null };
     };
     Enums: { [_ in never]: never };
     CompositeTypes: { [_ in never]: never };

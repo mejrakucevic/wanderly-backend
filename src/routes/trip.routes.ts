@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import * as checklist from '../controllers/checklist.controller.js';
 import * as member from '../controllers/member.controller.js';
+import * as shareLink from '../controllers/share-link.controller.js';
 import * as controller from '../controllers/trip.controller.js';
 
 const router = Router();
@@ -18,6 +19,12 @@ router.delete('/:id/members/:userId', member.remove);
 router.get('/:id/invites', member.listInvites);
 router.post('/:id/invites', member.createInviteLink);
 router.delete('/:id/invites/:inviteId', member.revokeInvite);
+
+// Public read-only links (owner only).
+router.get('/:id/share-links', shareLink.list);
+router.post('/:id/share-links', shareLink.create);
+router.patch('/:id/share-links/:linkId', shareLink.update);
+router.delete('/:id/share-links/:linkId', shareLink.remove);
 
 // Packing and to-do lists.
 router.get('/:id/checklists', checklist.listForTrip);

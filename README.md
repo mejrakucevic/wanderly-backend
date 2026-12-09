@@ -102,6 +102,10 @@ Except for `/api/auth/register` and `/api/auth/login`, all `/api` endpoints requ
 | GET | `/api/explore/holidays?countries=IT,JP&days=90` | Upcoming public holidays in up to 10 countries, soonest first |
 | GET / POST | `/api/diary-entries/:id/photos` | Photos of an entry with one-hour links; the author registers a photo uploaded to `trip-photos/<trip id>/<own id>/<file>` (at most 10) |
 | DELETE | `/api/diary-entries/:id/photos/:photoId` | Remove a photo and its file (author only) |
+| GET / POST | `/api/trips/:id/share-links` | Public read-only links (owner only): list without tokens, with `view_count` and `last_viewed_at`; create `{ label?, show_plan?, show_diary?, expires_in_days? (1–365) }` returns the token once |
+| PATCH / DELETE | `/api/trips/:id/share-links/:linkId` | Change `label`, `show_plan`, `show_diary`, or revoke (owner only) |
+| GET | `/api/public/trips/:token` | **No sign-in.** `{ trip, plan, diary }` built field by field by `public_trip()`: no IDs, emails, members, costs, expenses or budget; diary only `public` entries and only when `show_diary`. 60 requests a minute per IP; `no-store`, `noindex`, `no-referrer` |
+| GET | `/api/public/trips/:token/cover` | **No sign-in.** The shared trip's cover image, streamed so its storage path (which contains IDs) is never shown |
 | GET | `/api/trips/:id/members` | Owner and members with email and role (any member) |
 | PATCH | `/api/trips/:id/members/:userId` | Change a member's role: `{ role: "editor" \| "viewer" }` (owner only) |
 | DELETE | `/api/trips/:id/members/:userId` | Remove a member (owner), or leave the trip with your own user ID |
@@ -173,6 +177,7 @@ New schema changes live in `supabase/migrations/` and are applied by hand in the
 | `20261208_checklists.sql` | Packing and to-do lists: `checklists` and `checklist_items` with role-based RLS (shared lists: everyone reads, owner/editors change; personal lists: only their creator). Leaving a trip deletes your personal lists there and unassigns your items. Needs `20261204_trip_members.sql`. |
 | `20261209_user_cities.sql` | Cities you visited or want to visit: `user_cities`, one row per user and OpenStreetMap place, own rows only. |
 | `20261210_trip_photos.sql` | Private Storage bucket `trip-photos` for trip covers and diary photos (`<trip id>/<user id>/<file>`): upload into your own folder of a trip you are in; others in the trip see a file only when it is the cover or in an entry shared with the trip. Trip covers are set with `PATCH /api/trips/:id { cover_image_path }`. |
+| `20261211_share_links.sql` | Public share links: `trip_share_links` (owner-only RLS, SHA-256 token hash, view count), `public_trip()` and `public_trip_cover()` for visitors without an account, diary visibility `public`, and a Storage rule that lets visitors load only a shared trip's cover. Needs `20261204` and `20261210`. |
 
 `20261204_trip_members.sql` changes the following:
 

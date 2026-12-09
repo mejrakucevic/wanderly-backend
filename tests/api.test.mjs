@@ -39,6 +39,7 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
     checklist_items: [],
     user_cities: [],
     diary_photos: [],
+    trip_share_links: [],
   };
   const removedFiles = [];
   let nextId = 100;
@@ -65,6 +66,8 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       const value = rest.join('.');
       if (op === 'eq') return (row) => String(row[key]) === value;
       if (op === 'in') return (row) => value.slice(1, -1).split(',').includes(row[key]);
+      if (op === 'is' && value === 'null') return (row) => row[key] === null || row[key] === undefined;
+      if (op === 'gt') return (row) => row[key] > value;
       throw new Error(`Unsupported or() term ${text}`);
     };
     const any = split(expression).map(term);
@@ -77,6 +80,8 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
     return {
       storage: {
         from: () => ({
+          download: async () => ({ data: new Blob([Uint8Array.from([0xff, 0xd8, 0xff])], { type: 'image/jpeg' }), error: null }),
+          createSignedUrl: async (path) => ({ data: { signedUrl: `https://signed.example/${path}` }, error: null }),
           createSignedUrls: async (paths) => ({ data: paths.map((path) => ({ path, signedUrl: `https://signed.example/${path}` })), error: null }),
           remove: async (paths) => { removedFiles.push(...paths); return { data: [], error: null }; },
         }),
@@ -102,6 +107,23 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
           return trip.user_id === me ? 'owner' : tables.trip_members.find((m) => m.trip_id === tripId && m.user_id === me)?.role ?? null;
         };
         const usable = (invite) => invite && invite.expires_at > new Date().toISOString();
+        if (name === 'public_trip') {
+          // Like the SQL function: count the view, then build the answer field by field.
+          const link = tables.trip_share_links.find((l) => l.token_hash === args.p_token_hash && (!l.expires_at || l.expires_at > new Date().toISOString()));
+          if (!link) return { data: null, error: null };
+          link.view_count = (link.view_count ?? 0) + 1;
+          link.last_viewed_at = new Date().toISOString();
+          const trip = tables.trips.find((row) => row.id === link.trip_id);
+          return { data: {
+            trip: { title: trip.title, destination: trip.destination, start_date: trip.start_date, end_date: trip.end_date, description: trip.description ?? null, has_cover: Boolean(trip.cover_image_path) },
+            plan: link.show_plan ? tables.trip_activities.filter((a) => a.trip_id === trip.id).map((a) => ({ category: a.category, icon: a.icon ?? null, title: a.title, description: a.description ?? null, activity_date: a.activity_date, end_date: a.end_date ?? null, start_time: a.start_time ?? null })) : null,
+            diary: link.show_diary ? tables.diary_entries.filter((e) => e.trip_id === trip.id && e.visibility === 'public').map((e) => ({ title: e.title, content: e.content ?? '', entry_date: e.entry_date })) : null,
+          }, error: null };
+        }
+        if (name === 'public_trip_cover') {
+          const link = tables.trip_share_links.find((l) => l.token_hash === args.p_token_hash && (!l.expires_at || l.expires_at > new Date().toISOString()));
+          return { data: link ? tables.trips.find((row) => row.id === link.trip_id)?.cover_image_path ?? null : null, error: null };
+        }
         if (name === 'list_trip_members') {
           if (!roleIn(args.p_trip_id)) return { data: null, error: { code: 'P0002' } };
           const trip = tables.trips.find((row) => row.id === args.p_trip_id);
@@ -193,7 +215,7 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       assert.match(await page.text(), /swagger-ui/);
       const { openApiDocument } = await import('../dist/docs/openapi.js');
       const operations = Object.values(openApiDocument.paths).flatMap((item) => Object.keys(item).filter((key) => key !== 'parameters'));
-      assert.equal(operations.length, 62); // 61 API routes + /health
+      assert.equal(operations.length, 68); // 67 API routes + /health
       const tripBody = openApiDocument.paths['/api/trips'].post.requestBody.content['application/json'].schema;
       assert.deepEqual(tripBody.required.sort(), ['destination', 'end_date', 'start_date', 'title']);
       assert.equal(tripBody.additionalProperties, false);
@@ -379,7 +401,7 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       // Diary entries are personal; "trip" visibility shares one with the members.
       const secret = await call('bob', '/api/diary-entries', 'POST', { trip_id: aliceTrip, title: 'Secret' });
       const postcard = await call('bob', '/api/diary-entries', 'POST', { trip_id: aliceTrip, title: 'Postcard', visibility: 'trip' });
-      assert.equal((await call('bob', '/api/diary-entries', 'POST', { trip_id: aliceTrip, title: 'x', visibility: 'public' })).status, 400);
+      assert.equal((await call('bob', '/api/diary-entries', 'POST', { trip_id: aliceTrip, title: 'x', visibility: 'everyone' })).status, 400);
       assert.deepEqual((await call('carol', `/api/diary-entries?trip_id=${aliceTrip}`)).data.map((e) => e.title), ['Postcard']);
       assert.ok((await call('carol', '/api/diary-entries')).data.some((e) => e.title === 'Postcard'));
       assert.equal((await call('carol', `/api/diary-entries/${secret.data.id}`)).status, 404);
@@ -470,6 +492,75 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       assert.equal(moved.data.visited_at, null);
       assert.equal((await request('/api/cities?country=IT')).data.length, 0);
       assert.equal((await request(`/api/cities/${added.data.id}`, { method: 'DELETE' })).status, 204);
+    });
+    await t.test('share links: owner only, token once, public view without IDs or private data', async () => {
+      const trip = (await request('/api/trips', { method: 'POST', body: { title: 'Follow me', destination: 'Porto', start_date: '2027-10-01', end_date: '2027-10-04', budget: 900 } })).data;
+      await request('/api/activities', { method: 'POST', body: { trip_id: trip.id, category: 'activity', title: 'Port tasting', activity_date: '2027-10-02', cost: 40 } });
+      await request('/api/diary-entries', { method: 'POST', body: { trip_id: trip.id, title: 'Secret', content: 'Only me', visibility: 'private' } });
+      await request('/api/diary-entries', { method: 'POST', body: { trip_id: trip.id, title: 'Postcard', content: 'Hello all', visibility: 'public', entry_date: '2027-10-02' } });
+      tables.trip_members.push({ trip_id: trip.id, user_id: bob, role: 'editor' });
+      const links = `/api/trips/${trip.id}/share-links`;
+
+      assert.equal((await request(links, { token: 'valid-bob', method: 'POST', body: {} })).status, 403);
+      assert.equal((await request(links, { token: 'valid-dave' })).status, 404);
+      assert.equal((await request(links, { method: 'POST', body: { expires_in_days: 400 } })).status, 400);
+      const created = await request(links, { method: 'POST', body: { label: 'Family' } });
+      assert.equal(created.status, 201);
+      assert.match(created.data.token, /^[A-Za-z0-9_-]{43}$/);
+      assert.equal(created.data.show_plan, true);
+      assert.equal(created.data.show_diary, false);
+      assert.equal(created.data.token_hash, undefined);
+      assert.equal(tables.trip_share_links.at(-1).token_hash.length, 64); // only the hash is stored
+      const listed = await request(links);
+      assert.equal(listed.data.length, 1);
+      assert.equal(listed.data[0].token, undefined);
+      assert.equal(listed.data[0].token_hash, undefined);
+
+      // A visitor needs no account and gets only the listed fields.
+      const page = await fetch(`${base}/api/public/trips/${created.data.token}`);
+      assert.equal(page.status, 200);
+      assert.equal(page.headers.get('cache-control'), 'no-store');
+      assert.equal(page.headers.get('x-robots-tag'), 'noindex');
+      assert.equal(page.headers.get('referrer-policy'), 'no-referrer');
+      const shown = await page.json();
+      assert.deepEqual(Object.keys(shown).sort(), ['diary', 'plan', 'trip']);
+      assert.equal(shown.trip.title, 'Follow me');
+      assert.equal(shown.trip.budget, undefined);
+      assert.equal(shown.trip.id, undefined);
+      assert.equal(shown.plan[0].title, 'Port tasting');
+      assert.equal(shown.plan[0].cost, undefined);
+      assert.equal(shown.diary, null); // the diary is off by default
+      assert.equal(shown.trip.cover_url, null);
+      // With a cover, the visitor gets a link through the API, never the storage path (it has IDs).
+      tables.trips.find((row) => row.id === trip.id).cover_image_path = `${trip.id}/${alice}/c.jpg`;
+      const covered = await (await fetch(`${base}/api/public/trips/${created.data.token}`)).json();
+      assert.equal(covered.trip.cover_url, `/api/public/trips/${created.data.token}/cover`);
+      assert.doesNotMatch(JSON.stringify(covered), /00000000-0000-4000-8000/);
+      const image = await fetch(`${base}${covered.trip.cover_url}`);
+      assert.equal(image.status, 200);
+      assert.equal(image.headers.get('content-type'), 'image/jpeg');
+      const text = JSON.stringify(shown);
+      assert.doesNotMatch(text, /00000000-0000-4000-8000|@example\.com|Only me/);
+      assert.equal(tables.trip_share_links.at(-1).view_count, 2); // two visits so far; the cover isn't counted
+
+      // Turning the diary on shows public entries only.
+      const linkId = created.data.id;
+      assert.equal((await request(`${links}/${linkId}`, { method: 'PATCH', body: { show_diary: true, show_plan: false } })).status, 200);
+      const withDiary = await (await fetch(`${base}/api/public/trips/${created.data.token}`)).json();
+      assert.equal(withDiary.plan, null);
+      assert.deepEqual(withDiary.diary.map((e) => e.title), ['Postcard']);
+      assert.equal((await request(`${links}/${linkId}`, { method: 'PATCH', body: {} })).status, 400);
+
+      // Revoked or unknown links stop working; malformed tokens are rejected.
+      assert.equal((await request(`${links}/${linkId}`, { token: 'valid-bob', method: 'DELETE' })).status, 403);
+      assert.equal((await request(`${links}/${linkId}`, { method: 'DELETE' })).status, 204);
+      assert.equal((await fetch(`${base}/api/public/trips/${created.data.token}`)).status, 404);
+      assert.equal((await fetch(`${base}/api/public/trips/short`)).status, 400);
+      // Expired links are neither listed nor opened.
+      const expired = await request(links, { method: 'POST', body: { expires_in_days: 1 } });
+      tables.trip_share_links.at(-1).expires_at = '2000-01-01T00:00:00.000Z';
+      assert.deepEqual((await request(links)).data, []);
+      assert.equal((await fetch(`${base}/api/public/trips/${expired.data.token}`)).status, 404);
     });
     await t.test('photos: trip covers and diary photos stay in the uploader’s folder of the trip', async () => {
       assert.equal((await request('/api/trips', { method: 'POST', body: { title: 'P', destination: 'Oslo', start_date: '2027-09-01', end_date: '2027-09-03', cover_image_path: 'x/y/z.jpg' } })).status, 400);
@@ -611,6 +702,12 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       assert.equal((await as('valid-carol')(`/api/checklists/${listId}`, { method: 'DELETE' })).status, 403);
       assert.equal((await request(`/api/checklists/${listId}`, { method: 'DELETE' })).status, 204);
       assert.equal((await request(`/api/checklists/${listId}`)).status, 404);
+    });
+    await t.test('public pages allow 60 requests a minute per IP', async () => {
+      const statuses = [];
+      for (let i = 0; i < 61; i++) statuses.push((await fetch(`${base}/api/public/trips/${'x'.repeat(43)}`)).status);
+      assert.equal(statuses.at(-1), 429);
+      assert.ok(statuses.slice(0, 50).every((status) => status === 404));
     });
   } finally {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));

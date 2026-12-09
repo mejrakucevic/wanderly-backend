@@ -4,6 +4,7 @@ import { requireAuth } from '../middleware/auth.middleware.js';
 import type { CreateDb } from '../types/api.js';
 import activityRoutes from './activity.routes.js';
 import { authRoutes } from './auth.routes.js';
+import { publicRoutes } from './public.routes.js';
 import checklistRoutes from './checklist.routes.js';
 import cityRoutes from './city.routes.js';
 import exploreRoutes from './explore.routes.js';
@@ -22,6 +23,7 @@ export function apiRoutes(createDb: CreateDb) {
   const router = Router();
 
   router.use('/auth', authRoutes(createDb, authenticate));
+  router.use('/public', publicRoutes(createDb));
 
   router.use(authenticate);
   router.get('/me', createAuthController(createDb).me);

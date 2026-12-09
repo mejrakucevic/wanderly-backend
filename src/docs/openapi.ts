@@ -8,6 +8,7 @@ import { addPhotoBody } from '../controllers/photo.controller.js';
 import { createCity, updateCity } from '../validators/city.validator.js';
 import { addItems, createChecklist, updateChecklist, updateItem } from '../validators/checklist.validator.js';
 import { createInvite, updateMember } from '../validators/member.validator.js';
+import { createShareLink, updateShareLink } from '../validators/share-link.validator.js';
 import { updateProfile } from '../validators/profile.validator.js';
 import { createTrip, updateTrip } from '../validators/trip.validator.js';
 
@@ -212,6 +213,27 @@ export const openApiDocument = {
     '/api/diary-entries/{id}/photos/{photoId}': {
       parameters: [idParameter, { name: 'photoId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
       delete: { tags: ['Diary'], summary: 'Remove a photo and its file (author only)', responses: { 204: { description: 'Removed' }, ...errors, 403: errorResponse('Not the author'), 404: errorResponse('Photo not found') } },
+    },
+    '/api/trips/{id}/share-links': {
+      parameters: [idParameter],
+      get: { tags: ['Share links'], summary: 'Public links that still work, without tokens, with view counts (owner only)', responses: { 200: ok('Array of links'), ...errors, 403: errorResponse('Not the owner') } },
+      post: { tags: ['Share links'], summary: 'Create a public read-only link (owner only); the token is returned once', requestBody: body(createShareLink), responses: { 201: ok('Link with token'), ...errors, 403: errorResponse('Not the owner'), 404: errorResponse('Trip not found') } },
+    },
+    '/api/trips/{id}/share-links/{linkId}': {
+      parameters: [idParameter, { name: 'linkId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+      patch: { tags: ['Share links'], summary: 'Change label, show_plan or show_diary (owner only)', requestBody: body(updateShareLink), responses: { 200: ok('Link'), ...errors, 404: errorResponse('Link not found') } },
+      delete: { tags: ['Share links'], summary: 'Revoke a link (owner only)', responses: { 204: { description: 'Revoked' }, ...errors, 404: errorResponse('Link not found') } },
+    },
+    '/api/public/trips/{token}': {
+      parameters: [tokenParameter],
+      get: {
+        tags: ['Share links'], summary: 'What a visitor sees: { trip, plan, diary } (no sign-in; 60 requests a minute per IP)', security: [],
+        responses: { 200: ok('{ trip, plan, diary }'), 400: errors[400], 404: errorResponse('Invalid or expired link'), 429: errorResponse('Too many requests') },
+      },
+    },
+    '/api/public/trips/{token}/cover': {
+      parameters: [tokenParameter],
+      get: { tags: ['Share links'], summary: 'The shared trip\u2019s cover image (no sign-in)', security: [], responses: { 200: { description: 'Image bytes' }, 404: errorResponse('No cover or invalid link') } },
     },
     '/api/profile': {
       get: { tags: ['Profile'], summary: 'Get my profile', responses: { 200: ok('Profile'), 401: errors[401] } },

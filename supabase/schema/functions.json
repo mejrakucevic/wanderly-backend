@@ -60,5 +60,21 @@
     },
     "returns": "text",
     "nullable": true
+  },
+  {
+    "name": "public_trip",
+    "args": {
+      "p_token_hash": "text"
+    },
+    "returns": "jsonb",
+    "nullable": true
+  },
+  {
+    "name": "public_trip_cover",
+    "args": {
+      "p_token_hash": "text"
+    },
+    "returns": "text",
+    "nullable": true
   }
 ]
