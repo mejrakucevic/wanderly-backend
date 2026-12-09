@@ -23,9 +23,10 @@ const cache = new Map<string, { expires: number; value: unknown }>();
 const MAX_CACHE_ENTRIES = 2000;
 
 /** GET a JSON document, cached for `ttlSeconds`. Throws 502 when the service fails or times out. */
-export async function getJson<T>(url: string, ttlSeconds: number, { optional = false, timeoutMs = TIMEOUT_MS } = {}): Promise<T | null> {
+export async function getJson<T>(url: string, ttlSeconds: number, { optional = false, timeoutMs = TIMEOUT_MS, cacheOnly = false } = {}): Promise<T | null> {
   const hit = cache.get(url);
   if (hit && hit.expires > Date.now()) return hit.value as T;
+  if (cacheOnly) return null; // only asking whether it is cached
   let response: Response;
   try {
     const request = () => fetchImpl(url, { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' }, signal: AbortSignal.timeout(timeoutMs) });

@@ -2,6 +2,7 @@ import type { Db } from '../types/api.js';
 import { ApiError } from '../utils/api-error.js';
 import { throwIfDbError } from '../utils/database-error.js';
 import { getJson } from '../utils/external-fetch.js';
+import { markPhotonDown, nominatim, OSM_TYPE, photonIsDown, viewbox, type NominatimPlace } from './osm.service.js';
 import type { CreateCity, PlaceSearch, UpdateCity } from '../validators/city.validator.js';
 
 const NOT_FOUND = 'City not found.';
@@ -47,31 +48,62 @@ type PhotonFeature = {
   geometry: { coordinates: [number, number] };
 };
 
+const CITY_TYPES = new Set(['city', 'town']);
+
+/** Nominatim results → cities and towns in `country` (the backup for city search). */
+export function citiesFromNominatim(places: NominatimPlace[], country?: string) {
+  const seen = new Set<string>();
+  const cities: { place_id: string; name: string; country_code: string; region: string | null; latitude: number; longitude: number }[] = [];
+  for (const place of places) {
+    const type = OSM_TYPE[place.osm_type ?? ''];
+    const code = place.address?.country_code?.toUpperCase();
+    const lat = Number(place.lat);
+    const lng = Number(place.lon);
+    if (!type || !place.osm_id || !place.name || !code || !Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    if (!CITY_TYPES.has(place.addresstype ?? '')) continue;
+    const placeId = `${type}${place.osm_id}`;
+    if ((country && code !== country) || seen.has(placeId)) continue;
+    seen.add(placeId);
+    cities.push({ place_id: placeId, name: place.name, country_code: code, region: place.address?.state ?? place.address?.county ?? null, latitude: lat, longitude: lng });
+  }
+  return cities.slice(0, 10);
+}
+
 /**
  * Cities and towns matching the search, from Photon (OpenStreetMap, photon.komoot.io). Results are
- * limited to `country` when given; `lat`/`lon` rank places near that point first.
+ * limited to `country` when given; `lat`/`lon` rank places near that point first. When Photon is
+ * down, a search sent on purpose (`submit`) uses Nominatim instead.
  */
-export async function searchPlaces({ q, country, lat, lon }: PlaceSearch) {
-  const params = new URLSearchParams({ q, limit: '20', lang: 'en' });
-  params.append('osm_tag', 'place:city');
-  params.append('osm_tag', 'place:town');
-  if (lat !== undefined && lon !== undefined) {
-    params.set('lat', String(lat));
-    params.set('lon', String(lon));
+export async function searchPlaces({ q, country, lat, lon, submit }: PlaceSearch) {
+  if (!photonIsDown()) {
+    const params = new URLSearchParams({ q, limit: '20', lang: 'en' });
+    params.append('osm_tag', 'place:city');
+    params.append('osm_tag', 'place:town');
+    if (lat !== undefined && lon !== undefined) {
+      params.set('lat', String(lat));
+      params.set('lon', String(lon));
+    }
+    try {
+      const result = await getJson<{ features?: PhotonFeature[] }>(`https://photon.komoot.io/api/?${params}`, 24 * 60 * 60);
+      const seen = new Set<string>();
+      return (result?.features ?? [])
+        .filter((f) => f.properties.name && f.properties.osm_type && f.properties.osm_id && f.properties.countrycode)
+        .filter((f) => !country || f.properties.countrycode?.toUpperCase() === country)
+        .map((f) => ({
+          place_id: `${f.properties.osm_type}${f.properties.osm_id}`,
+          name: f.properties.name as string,
+          country_code: (f.properties.countrycode as string).toUpperCase(),
+          region: f.properties.state ?? f.properties.county ?? null,
+          latitude: f.geometry.coordinates[1],
+          longitude: f.geometry.coordinates[0],
+        }))
+        .filter((place) => /^[NWR][0-9]{1,15}$/.test(place.place_id) && !seen.has(place.place_id) && seen.add(place.place_id))
+        .slice(0, 10);
+    } catch {
+      markPhotonDown();
+    }
   }
-  const result = await getJson<{ features?: PhotonFeature[] }>(`https://photon.komoot.io/api/?${params}`, 24 * 60 * 60);
-  const seen = new Set<string>();
-  return (result?.features ?? [])
-    .filter((f) => f.properties.name && f.properties.osm_type && f.properties.osm_id && f.properties.countrycode)
-    .filter((f) => !country || f.properties.countrycode?.toUpperCase() === country)
-    .map((f) => ({
-      place_id: `${f.properties.osm_type}${f.properties.osm_id}`,
-      name: f.properties.name as string,
-      country_code: (f.properties.countrycode as string).toUpperCase(),
-      region: f.properties.state ?? f.properties.county ?? null,
-      latitude: f.geometry.coordinates[1],
-      longitude: f.geometry.coordinates[0],
-    }))
-    .filter((place) => /^[NWR][0-9]{1,15}$/.test(place.place_id) && !seen.has(place.place_id) && seen.add(place.place_id))
-    .slice(0, 10);
+  if (!submit) throw new ApiError(503, 'Live city search is unavailable right now. Press Enter to search.');
+  const extra = { ...viewbox(lat, lon), featureType: 'settlement', ...(country ? { countrycodes: country.toLowerCase() } : {}) };
+  return citiesFromNominatim(await nominatim(q, 20, extra), country);
 }

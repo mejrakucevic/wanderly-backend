@@ -21,12 +21,16 @@ export const updateCity = z.strictObject({
 }).refine(notEmpty, NOT_EMPTY_MESSAGE);
 export const cityFilter = z.object({ country: countryCode.optional() });
 
+/** submit=1: the user pressed Enter (search on purpose), so the backup search may be used. */
+const submit = z.enum(['1', 'true', '0', 'false']).optional().transform((value) => value === '1' || value === 'true');
+
 export const placeSearch = z.object({
   q: z.string().trim().min(2).max(100),
   country: countryCode.optional(),
   // Optional point to rank nearby places first (e.g. the country's capital).
   lat: z.coerce.number().min(-90).max(90).optional(),
   lon: z.coerce.number().min(-180).max(180).optional(),
+  submit,
 });
 
 export type CreateCity = z.infer<typeof createCity>;
@@ -39,5 +43,6 @@ export const placeLookup = z.object({
   lat: z.coerce.number().min(-90).max(90).optional(),
   lng: z.coerce.number().min(-180).max(180).optional(),
   limit: z.coerce.number().int().min(1).max(10).default(6),
+  submit,
 });
 export type PlaceLookup = z.infer<typeof placeLookup>;

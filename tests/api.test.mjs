@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { createHash } from 'node:crypto';
 import { createApp } from '../dist/app.js';
 import { setExternalFetch } from '../dist/utils/external-fetch.js';
+import { resetOsmState } from '../dist/services/osm.service.js';
 
 const alice = '00000000-0000-4000-8000-000000000001';
 const bob = '00000000-0000-4000-8000-000000000002';
@@ -534,6 +535,64 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       const statuses = [];
       for (let i = 0; i < 31; i++) statuses.push((await request('/api/places/lookup?q=Hotel%20Alfama', { token: 'valid-dave' })).status);
       assert.equal(statuses.at(-1), 429);
+    });
+    await t.test('place search falls back to Nominatim on Enter when Photon is down', async () => {
+      resetOsmState();
+      const calls = [];
+      setExternalFetch(async (input) => {
+        const url = String(input);
+        calls.push({ url, at: Date.now() });
+        if (url.startsWith('https://photon.komoot.io/')) return new Response('down', { status: 502 });
+        if (url.startsWith('https://nominatim.openstreetmap.org/search?')) {
+          const params = new URL(url).searchParams;
+          if (params.get('featureType') === 'settlement') {
+            return new Response(JSON.stringify([
+              { osm_type: 'relation', osm_id: 2567380, lat: '43.86', lon: '18.41', name: 'Sarajevo', addresstype: 'city', address: { state: 'FBiH', country_code: 'ba' } },
+              { osm_type: 'node', osm_id: 5, lat: '43.9', lon: '18.3', name: 'Sarajevo village', addresstype: 'village', address: { country_code: 'ba' } },
+            ]), { status: 200 });
+          }
+          return new Response(JSON.stringify([
+            { osm_type: 'way', osm_id: 77, lat: '38.71', lon: '-9.13', name: 'Hotel Alfama', type: 'hotel', address: { road: 'Rua do Salvador', house_number: '2b', city: 'Lisbon', country: 'Portugal', country_code: 'pt' } },
+          ]), { status: 200 });
+        }
+        throw new Error(`Unexpected request ${url}`);
+      });
+      const photonCalls = () => calls.filter((c) => c.url.startsWith('https://photon.komoot.io/')).length;
+      const as = (path) => request(path, { token: 'valid-carol' });
+
+      // While typing: a quick 503, and Photon is skipped for a minute after failing.
+      const typing = await as('/api/places/lookup?q=fallback%20hotel');
+      assert.equal(typing.status, 503);
+      assert.equal(typing.data.error, 'Live place search is unavailable right now. Press Enter to search, or save without a place.');
+      assert.equal((await as('/api/places/search?q=sarajevo&country=BA')).data.error, 'Live city search is unavailable right now. Press Enter to search.');
+      assert.equal(photonCalls(), 1);
+
+      // Enter: Nominatim, mapped to the same shapes.
+      const places = await as('/api/places/lookup?q=fallback%20hotel&lat=38.7&lng=-9.1&submit=1');
+      assert.equal(places.status, 200);
+      assert.deepEqual(places.data, [{ name: 'Hotel Alfama', address: 'Rua do Salvador 2b, Lisbon, Portugal', lat: 38.71, lng: -9.13, country_code: 'PT', provider_id: 'osm:W77', kind: 'hotel' }]);
+      const placeCall = new URL(calls.at(-1).url).searchParams;
+      assert.equal(placeCall.get('format'), 'jsonv2');
+      assert.equal(placeCall.get('addressdetails'), '1');
+      assert.equal(placeCall.get('accept-language'), 'en');
+      assert.equal(placeCall.get('viewbox'), '-10.100,39.700,-8.100,37.700');
+      const cities = await as('/api/places/search?q=sarajevo&country=BA&lat=43.8&lon=18.4&submit=1');
+      assert.deepEqual(cities.data.map((c) => c.place_id), ['R2567380']); // villages are left out
+      const cityCall = new URL(calls.at(-1).url).searchParams;
+      assert.equal(cityCall.get('featureType'), 'settlement');
+      assert.equal(cityCall.get('countrycodes'), 'ba');
+      // At most one Nominatim request every 1.1 s across the server.
+      const nominatimTimes = calls.filter((c) => c.url.startsWith('https://nominatim')).map((c) => c.at);
+      assert.ok(nominatimTimes[1] - nominatimTimes[0] >= 1000);
+      assert.equal(photonCalls(), 1);
+      // A cached search doesn't wait or ask again.
+      const before = calls.length;
+      assert.equal((await as('/api/places/lookup?q=fallback%20hotel&lat=38.7&lng=-9.1&submit=1')).status, 200);
+      assert.equal(calls.length, before);
+      // Too many at once: answered "busy" instead of waiting more than 5 s.
+      const burst = await Promise.all(['a1', 'a2', 'a3', 'a4', 'a5', 'a6'].map((q) => as(`/api/places/lookup?q=${q}&submit=1`)));
+      assert.ok(burst.some((r) => r.status === 503 && /busy/.test(r.data.error)));
+      resetOsmState();
     });
     await t.test('group spending: splits in whole cents, currencies, balances and paybacks', async () => {
       let ratesDown = false;
