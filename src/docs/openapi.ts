@@ -251,6 +251,18 @@ export const openApiDocument = {
         responses: { 200: ok('{ rate, rate_date, source }'), ...errors, 503: errorResponse('Rates unavailable: enter one yourself') },
       },
     },
+    '/api/places/lookup': {
+      get: {
+        tags: ['Places'], summary: 'Search any place (hotels, museums, addresses) to pin on a plan item or diary entry (Photon; 30 searches a minute)',
+        parameters: [
+          { name: 'q', in: 'query', required: true, schema: { type: 'string', minLength: 2 } },
+          { name: 'lat', in: 'query', description: 'Rank places near this point first', schema: { type: 'number' } },
+          { name: 'lng', in: 'query', schema: { type: 'number' } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 10, default: 6 } },
+        ],
+        responses: { 200: ok('[{ name, address, lat, lng, country_code, provider_id, kind }]'), ...errors, 429: errorResponse('Too many searches'), 503: errorResponse('Place search unavailable') },
+      },
+    },
     '/api/profile': {
       get: { tags: ['Profile'], summary: 'Get my profile', responses: { 200: ok('Profile'), 401: errors[401] } },
       patch: { tags: ['Profile'], summary: 'Update my profile', requestBody: body(updateProfile), responses: { 200: ok('Updated profile'), ...errors, 409: errorResponse('Username taken') } },

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { date, NOT_EMPTY_MESSAGE, notEmpty, title, uuid } from './common.validator.js';
+import { date, NOT_EMPTY_MESSAGE, notEmpty, place, title, uuid } from './common.validator.js';
 
 export const createDiary = z.strictObject({
   trip_id: uuid,
@@ -9,6 +9,7 @@ export const createDiary = z.strictObject({
   entry_date: date.optional(),
   // private (default): only you. trip: everyone in the trip. public: the trip, and share links that show the diary.
   visibility: z.enum(['private', 'trip', 'public']).optional(),
+  place: place.nullable().optional(),
 });
 export const updateDiary = createDiary.partial().refine(notEmpty, NOT_EMPTY_MESSAGE);
 export type CreateDiary = z.infer<typeof createDiary>;

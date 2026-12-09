@@ -15,6 +15,7 @@ export type Database = {
           created_at: string;
           updated_at: string;
           visibility: string;
+          place: unknown | null;
         };
         Insert: {
           id?: string;
@@ -27,6 +28,7 @@ export type Database = {
           created_at?: string;
           updated_at?: string;
           visibility?: string;
+          place?: unknown | null;
         };
         Update: {
           id?: string;
@@ -39,6 +41,7 @@ export type Database = {
           created_at?: string;
           updated_at?: string;
           visibility?: string;
+          place?: unknown | null;
         };
         Relationships: [];
       };
@@ -231,6 +234,7 @@ export type Database = {
           cost: number | null;
           end_date: string | null;
           icon: string | null;
+          place: unknown | null;
         };
         Insert: {
           id?: string;
@@ -249,6 +253,7 @@ export type Database = {
           cost?: number | null;
           end_date?: string | null;
           icon?: string | null;
+          place?: unknown | null;
         };
         Update: {
           id?: string;
@@ -267,6 +272,7 @@ export type Database = {
           cost?: number | null;
           end_date?: string | null;
           icon?: string | null;
+          place?: unknown | null;
         };
         Relationships: [];
       };

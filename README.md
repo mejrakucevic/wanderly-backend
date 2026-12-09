@@ -109,6 +109,7 @@ Except for `/api/auth/register` and `/api/auth/login`, all `/api` endpoints requ
 | GET | `/api/trips/:id/balances` | Per person `paid`, `share` and `balance` in the trip currency, `total_spent`, and greedy `settle_up` suggestions |
 | POST | `/api/trips/:id/settlements` | Record a payback `{ to_user_id, amount, from_user_id?, currency?, date? }` (an expense with `is_settlement: true`: changes balances, not total spent). Viewers record only payments they made or received |
 | GET | `/api/currencies/rate?from=&to=&date=` | Exchange rate preview (Frankfurter; EUR↔BAM peg 1.95583 when it is down; otherwise 503: enter a rate) |
+| GET | `/api/places/lookup?q=&lat=&lng=&limit=` | Any place (hotels, museums, addresses) from Photon: `{ name, address, lat, lng, country_code, provider_id, kind }`; cached a week, 30 searches a minute per user (shared with `/api/places/search`). Plan items and diary entries accept `place: { name, lat, lng, address?, country_code?, provider_id? }`; `null` removes it |
 | GET | `/api/trips/:id/members` | Owner and members with email and role (any member) |
 | PATCH | `/api/trips/:id/members/:userId` | Change a member's role: `{ role: "editor" \| "viewer" }` (owner only) |
 | DELETE | `/api/trips/:id/members/:userId` | Remove a member (owner), or leave the trip with your own user ID |
@@ -182,6 +183,7 @@ New schema changes live in `supabase/migrations/` and are applied by hand in the
 | `20261210_trip_photos.sql` | Private Storage bucket `trip-photos` for trip covers and diary photos (`<trip id>/<user id>/<file>`): upload into your own folder of a trip you are in; others in the trip see a file only when it is the cover or in an entry shared with the trip. Trip covers are set with `PATCH /api/trips/:id { cover_image_path }`. |
 | `20261211_share_links.sql` | Public share links: `trip_share_links` (owner-only RLS, SHA-256 token hash, view count), `public_trip()` and `public_trip_cover()` for visitors without an account, diary visibility `public`, and a Storage rule that lets visitors load only a shared trip's cover. Needs `20261204` and `20261210`. |
 | `20261212_group_expenses.sql` | Group spending: expense `currency`, `paid_by`, `split_type`, `shares` (jsonb), `amount_in_base` and the frozen rate (`fx_*`), `is_settlement`; viewers may insert their own paybacks; `exchange_rates` cache with own rows per user. Needs `20261204`. |
+| `20261213_places.sql` | `place` (jsonb, shape checked) on `trip_activities` and `diary_entries`; share links show pins (name, address, coordinates; no `provider_id`). Run after `20261211` (it replaces `public_trip()`). |
 
 `20261204_trip_members.sql` changes the following:
 

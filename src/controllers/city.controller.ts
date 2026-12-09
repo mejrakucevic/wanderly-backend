@@ -1,7 +1,8 @@
 import type { Request } from 'express';
 import * as cityService from '../services/city.service.js';
 import type { AuthResponse } from '../types/api.js';
-import { cityFilter, createCity, placeSearch, updateCity } from '../validators/city.validator.js';
+import { lookupPlaces } from '../services/place.service.js';
+import { cityFilter, createCity, placeLookup, placeSearch, updateCity } from '../validators/city.validator.js';
 import { uuid } from '../validators/common.validator.js';
 
 export async function list(req: Request, res: AuthResponse) {
@@ -28,4 +29,9 @@ export async function remove(req: Request, res: AuthResponse) {
 /** GET /api/places/search?q=…&country=BA */
 export async function searchPlaces(req: Request, res: AuthResponse) {
   res.json(await cityService.searchPlaces(placeSearch.parse(req.query)));
+}
+
+/** GET /api/places/lookup?q=…&lat=&lng=&limit= : any place, for plan items and diary entries. */
+export async function lookup(req: Request, res: AuthResponse) {
+  res.json(await lookupPlaces(placeLookup.parse(req.query)));
 }

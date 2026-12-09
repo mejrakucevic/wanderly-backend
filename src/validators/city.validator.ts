@@ -32,3 +32,12 @@ export const placeSearch = z.object({
 export type CreateCity = z.infer<typeof createCity>;
 export type UpdateCity = z.infer<typeof updateCity>;
 export type PlaceSearch = z.infer<typeof placeSearch>;
+
+/** GET /api/places/lookup: any place (hotels, museums, addresses), ranked near lat/lng. */
+export const placeLookup = z.object({
+  q: z.string().trim().min(2).max(100),
+  lat: z.coerce.number().min(-90).max(90).optional(),
+  lng: z.coerce.number().min(-180).max(180).optional(),
+  limit: z.coerce.number().int().min(1).max(10).default(6),
+});
+export type PlaceLookup = z.infer<typeof placeLookup>;

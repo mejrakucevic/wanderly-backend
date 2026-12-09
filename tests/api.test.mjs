@@ -117,8 +117,8 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
           const trip = tables.trips.find((row) => row.id === link.trip_id);
           return { data: {
             trip: { title: trip.title, destination: trip.destination, start_date: trip.start_date, end_date: trip.end_date, description: trip.description ?? null, has_cover: Boolean(trip.cover_image_path) },
-            plan: link.show_plan ? tables.trip_activities.filter((a) => a.trip_id === trip.id).map((a) => ({ category: a.category, icon: a.icon ?? null, title: a.title, description: a.description ?? null, activity_date: a.activity_date, end_date: a.end_date ?? null, start_time: a.start_time ?? null })) : null,
-            diary: link.show_diary ? tables.diary_entries.filter((e) => e.trip_id === trip.id && e.visibility === 'public').map((e) => ({ title: e.title, content: e.content ?? '', entry_date: e.entry_date })) : null,
+            plan: link.show_plan ? tables.trip_activities.filter((a) => a.trip_id === trip.id).map((a) => ({ category: a.category, icon: a.icon ?? null, title: a.title, description: a.description ?? null, activity_date: a.activity_date, end_date: a.end_date ?? null, start_time: a.start_time ?? null, place: a.place ? { name: a.place.name, address: a.place.address ?? null, lat: a.place.lat, lng: a.place.lng } : null })) : null,
+            diary: link.show_diary ? tables.diary_entries.filter((e) => e.trip_id === trip.id && e.visibility === 'public').map((e) => ({ title: e.title, content: e.content ?? '', entry_date: e.entry_date, place: e.place ? { name: e.place.name, address: e.place.address ?? null, lat: e.place.lat, lng: e.place.lng } : null })) : null,
           }, error: null };
         }
         if (name === 'public_trip_cover') {
@@ -216,7 +216,7 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       assert.match(await page.text(), /swagger-ui/);
       const { openApiDocument } = await import('../dist/docs/openapi.js');
       const operations = Object.values(openApiDocument.paths).flatMap((item) => Object.keys(item).filter((key) => key !== 'parameters'));
-      assert.equal(operations.length, 71); // 70 API routes + /health
+      assert.equal(operations.length, 72); // 71 API routes + /health
       const tripBody = openApiDocument.paths['/api/trips'].post.requestBody.content['application/json'].schema;
       assert.deepEqual(tripBody.required.sort(), ['destination', 'end_date', 'start_date', 'title']);
       assert.equal(tripBody.additionalProperties, false);
@@ -493,6 +493,47 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       assert.equal(moved.data.visited_at, null);
       assert.equal((await request('/api/cities?country=IT')).data.length, 0);
       assert.equal((await request(`/api/cities/${added.data.id}`, { method: 'DELETE' })).status, 204);
+    });
+    await t.test('places: lookup (Photon), pins on plan items and diary entries, share links without provider IDs', async () => {
+      const asked = [];
+      setExternalFetch(async (input) => {
+        asked.push(String(input));
+        return new Response(JSON.stringify({ features: [
+          { properties: { osm_type: 'N', osm_id: 42, name: 'Hotel Alfama', street: 'Rua do Salvador', housenumber: '2b', city: 'Lisbon', country: 'Portugal', countrycode: 'pt', osm_value: 'hotel' }, geometry: { coordinates: [-9.13, 38.71] } },
+          { properties: { osm_type: 'N', osm_id: 42, name: 'Hotel Alfama' }, geometry: { coordinates: [-9.13, 38.71] } },
+        ] }), { status: 200 });
+      });
+      const found = await request('/api/places/lookup?q=Hotel%20Alfama&lat=38.7&lng=-9.1');
+      assert.equal(found.status, 200);
+      assert.deepEqual(found.data, [{ name: 'Hotel Alfama', address: 'Rua do Salvador 2b, Lisbon, Portugal', lat: 38.71, lng: -9.13, country_code: 'PT', provider_id: 'osm:N42', kind: 'hotel' }]);
+      assert.match(asked[0], /lat=38\.7&lon=-9\.1/);
+      assert.equal((await request('/api/places/lookup?q=a')).status, 400);
+
+      const trip = (await request('/api/trips', { method: 'POST', body: { title: 'Pins', destination: 'Lisbon', start_date: '2027-05-01', end_date: '2027-05-03' } })).data;
+      const { kind, ...pin } = found.data[0]; // a saved place has no kind
+      assert.equal(kind, 'hotel');
+      const item = await request('/api/activities', { method: 'POST', body: { trip_id: trip.id, category: 'stay', title: 'Hotel', activity_date: '2027-05-01', place: pin } });
+      assert.equal(item.status, 201);
+      assert.deepEqual(item.data.place, pin);
+      assert.equal((await request('/api/activities', { method: 'POST', body: { trip_id: trip.id, category: 'stay', title: 'x', activity_date: '2027-05-01', place: { ...pin, lat: 120 } } })).status, 400);
+      assert.equal((await request('/api/activities', { method: 'POST', body: { trip_id: trip.id, category: 'stay', title: 'x', activity_date: '2027-05-01', place: { ...pin, secret: 1 } } })).status, 400);
+      const entry = await request('/api/diary-entries', { method: 'POST', body: { trip_id: trip.id, title: 'Tram 28', visibility: 'public', place: { name: 'Tram 28', lat: 38.71, lng: -9.13 } } });
+      assert.equal(entry.data.place.name, 'Tram 28');
+
+      // Share links show pins with name, address and coordinates, never the provider ID.
+      const link = await request(`/api/trips/${trip.id}/share-links`, { method: 'POST', body: { show_diary: true } });
+      const page = await (await fetch(`${base}/api/public/trips/${link.data.token}`)).json();
+      assert.deepEqual(page.plan[0].place, { name: 'Hotel Alfama', address: 'Rua do Salvador 2b, Lisbon, Portugal', lat: 38.71, lng: -9.13 });
+      assert.equal(page.diary[0].place.name, 'Tram 28');
+      assert.doesNotMatch(JSON.stringify(page), /osm:/);
+
+      // null removes the pin.
+      const cleared = await request(`/api/activities/${item.data.id}`, { method: 'PATCH', body: { place: null } });
+      assert.equal(cleared.data.place, null);
+      // 30 searches a minute per user.
+      const statuses = [];
+      for (let i = 0; i < 31; i++) statuses.push((await request('/api/places/lookup?q=Hotel%20Alfama', { token: 'valid-dave' })).status);
+      assert.equal(statuses.at(-1), 429);
     });
     await t.test('group spending: splits in whole cents, currencies, balances and paybacks', async () => {
       let ratesDown = false;

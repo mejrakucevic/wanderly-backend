@@ -490,6 +490,13 @@
         "column_default":  null
     },
     {
+        "table_name":  "trip_activities",
+        "column_name":  "place",
+        "data_type":  "jsonb",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
         "table_name":  "trip_locations",
         "column_name":  "trip_id",
         "data_type":  "uuid",
@@ -656,6 +663,13 @@
         "data_type":  "text",
         "is_nullable":  "NO",
         "column_default":  "'private'::text"
+    },
+    {
+        "table_name":  "diary_entries",
+        "column_name":  "place",
+        "data_type":  "jsonb",
+        "is_nullable":  "YES",
+        "column_default":  null
     },
     {
         "table_name":  "trip_members",
