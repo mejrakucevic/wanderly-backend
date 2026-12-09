@@ -197,6 +197,13 @@ export const openApiDocument = {
       parameters: [{ name: 'title', in: 'path', required: true, description: 'English Wikipedia title, e.g. Kyoto', schema: { type: 'string' } }],
       get: { tags: ['Explore'], summary: 'A city or place: Wikipedia description and photo, weather', responses: { 200: ok('Place details'), ...errors, 404: errorResponse('Nothing found') } },
     },
+    '/api/explore/cover': {
+      get: {
+        tags: ['Explore'], summary: 'A photo for a trip without its own cover: the destination city from Wikipedia, else the capital of its country (flags and maps are skipped)',
+        parameters: [{ name: 'destination', in: 'query', required: true, schema: { type: 'string', minLength: 1, maxLength: 200 }, example: 'Lisbon, Portugal' }],
+        responses: { 200: ok('{ image, title, url, kind: destination | capital, country_code } or { image: null }'), 400: errors[400], 401: errors[401] },
+      },
+    },
     '/api/explore/holidays': {
       get: {
         tags: ['Explore'], summary: 'Upcoming public holidays in up to 10 countries, soonest first',

@@ -1,5 +1,6 @@
 import { FEATURED_DESTINATIONS, THEMES } from '../data/featured-destinations.js';
 import { ApiError } from '../utils/api-error.js';
+import { countryCodeOf, countryNameOf } from '../utils/country-names.js';
 import { getJson } from '../utils/external-fetch.js';
 
 /**
@@ -173,4 +174,49 @@ export async function upcomingHolidays(codes: string[], days: number) {
   const until = new Date(Date.now() + days * DAY * 1000).toISOString().slice(0, 10);
   const all = (await Promise.all(codes.map(holidays))).flat();
   return all.filter((h) => h.date <= until).sort((a, b) => a.date.localeCompare(b.date) || a.country_code.localeCompare(b.country_code));
+}
+
+// ---- Default trip covers (ported from the web backend) -------------------------------------------
+
+/** Flags, coats of arms, maps and other drawings are not photos (country articles usually lead with the flag). */
+export function isPhoto(url: string) {
+  const file = decodeURIComponent(url.split('/').pop() ?? '');
+  if (/\.svg\b/i.test(url)) return false;
+  return !/(^|[^a-z])(flag|coat[_ ]of[_ ]arms|emblem|seal|map|locator|location|orthographic|logo)/i.test(file.replace(/^\d+px-/, ''));
+}
+
+/** A Wikimedia thumbnail link at the standard 1280 px width, or the link as it is. */
+export function coverSize(url: string) {
+  return /\/thumb\//.test(url) ? url.replace(/\/\d+px-([^/?]+)(\?.*)?$/, '/1280px-$1') : url;
+}
+
+/** The article's photo when it is about a place (has coordinates) and leads with a real photo. */
+async function placePhoto(title: string) {
+  const page = await wikipedia(title);
+  const image = page?.thumbnail ?? page?.image;
+  if (!page || !page.coordinates || !image || !isPhoto(image)) return null;
+  return { image: coverSize(image), title: page.title, url: page.url };
+}
+
+/**
+ * A photo for a trip without its own cover: the destination city from Wikipedia ("Lisbon, Portugal"
+ * → Lisbon; "Split, Croatia" is tried before "Split"), else the capital of the destination's
+ * country. Null when neither is found. Nothing is stored.
+ */
+export async function defaultCover(destination: string) {
+  const parts = destination.split(',').map((part) => part.trim()).filter(Boolean);
+  if (!parts.length) return null;
+  const code = countryCodeOf(parts[parts.length - 1]) ?? countryCodeOf(destination);
+  const country = code ? countryNameOf(code) : null;
+  const city = countryCodeOf(parts[0]) ? null : parts[0]; // "Japan" alone has no city
+  if (city) {
+    for (const title of country ? [`${city}, ${country}`, city] : [city]) {
+      const photo = await placePhoto(title);
+      if (photo) return { ...photo, kind: 'destination' as const, country_code: code };
+    }
+  }
+  if (!code) return null;
+  const facts = await countryFacts(code);
+  const photo = facts?.capital ? (await placePhoto(`${facts.capital}, ${country}`)) ?? (await placePhoto(facts.capital)) : null;
+  return photo ? { ...photo, kind: 'capital' as const, country_code: code } : null;
 }

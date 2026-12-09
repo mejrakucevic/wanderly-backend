@@ -29,3 +29,11 @@ export async function holidays(req: Request, res: Response) {
   const { countries, days } = holidaysQuery.parse(req.query);
   res.json(await exploreService.upcomingHolidays(countries, days));
 }
+
+const coverQuery = z.strictObject({ destination: z.string().trim().min(1).max(200) });
+
+/** GET /api/explore/cover?destination=Lisbon,%20Portugal: a photo for a trip without its own cover. */
+export async function cover(req: Request, res: Response) {
+  const photo = await exploreService.defaultCover(coverQuery.parse(req.query).destination);
+  res.json(photo ?? { image: null });
+}

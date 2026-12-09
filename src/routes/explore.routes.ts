@@ -7,4 +7,5 @@ router.get('/featured', explore.featured);
 router.get('/holidays', explore.holidays);
 router.get('/countries/:code', explore.country);
 router.get('/places/:title', explore.place);
+router.get('/cover', explore.cover);
 export default router;

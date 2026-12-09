@@ -100,6 +100,7 @@ Except for `/api/auth/register` and `/api/auth/login`, all `/api` endpoints requ
 | GET | `/api/explore/countries/:code` | Country facts from Wikidata (capital, population, languages, currencies), Wikipedia description and photo, weather in the capital (Open-Meteo), upcoming public holidays (Nager.Date) |
 | GET | `/api/explore/places/:title` | A city or place by English Wikipedia title: description, photo, weather |
 | GET | `/api/explore/holidays?countries=IT,JP&days=90` | Upcoming public holidays in up to 10 countries, soonest first |
+| GET | `/api/explore/cover?destination=Lisbon,%20Portugal` | A photo for a trip without its own cover: the destination city on Wikipedia ("City, Country" first, must have coordinates), else its country's capital; flags, coats of arms and maps are skipped; 1280 px thumbnail; `{ image: null }` when none. Nothing is stored |
 | GET / POST | `/api/diary-entries/:id/photos` | Photos of an entry with one-hour links; the author registers a photo uploaded to `trip-photos/<trip id>/<own id>/<file>` (at most 10) |
 | DELETE | `/api/diary-entries/:id/photos/:photoId` | Remove a photo and its file (author only) |
 | GET / POST | `/api/trips/:id/share-links` | Public read-only links (owner only): list without tokens, with `view_count` and `last_viewed_at`; create `{ label?, show_plan?, show_diary?, expires_in_days? (1–365) }` returns the token once |

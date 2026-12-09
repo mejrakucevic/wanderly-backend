@@ -3,7 +3,7 @@ import test from 'node:test';
 import { once } from 'node:events';
 import { createHash } from 'node:crypto';
 import { createApp } from '../dist/app.js';
-import { setExternalFetch } from '../dist/utils/external-fetch.js';
+import { clearExternalCache, setExternalFetch } from '../dist/utils/external-fetch.js';
 import { resetOsmState } from '../dist/services/osm.service.js';
 
 const alice = '00000000-0000-4000-8000-000000000001';
@@ -217,7 +217,7 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       assert.match(await page.text(), /swagger-ui/);
       const { openApiDocument } = await import('../dist/docs/openapi.js');
       const operations = Object.values(openApiDocument.paths).flatMap((item) => Object.keys(item).filter((key) => key !== 'parameters'));
-      assert.equal(operations.length, 72); // 71 API routes + /health
+      assert.equal(operations.length, 73); // 72 API routes + /health
       const tripBody = openApiDocument.paths['/api/trips'].post.requestBody.content['application/json'].schema;
       assert.deepEqual(tripBody.required.sort(), ['destination', 'end_date', 'start_date', 'title']);
       assert.equal(tripBody.additionalProperties, false);
@@ -593,6 +593,50 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       const burst = await Promise.all(['a1', 'a2', 'a3', 'a4', 'a5', 'a6'].map((q) => as(`/api/places/lookup?q=${q}&submit=1`)));
       assert.ok(burst.some((r) => r.status === 503 && /busy/.test(r.data.error)));
       resetOsmState();
+    });
+    await t.test('explore: a default cover is a photo of the destination city, else of the capital, never a flag', async () => {
+      const { countryCodeOf } = await import('../dist/utils/country-names.js');
+      const { isPhoto, coverSize } = await import('../dist/services/explore.service.js');
+      assert.deepEqual(['Portugal', 'bosnia & herzegovina', 'Bosnia and Herzegovina', 'USA', 'Turkey', 'Türkiye', "Cote d'Ivoire", 'Lisbon'].map(countryCodeOf), ['PT', 'BA', 'BA', 'US', 'TR', 'TR', 'CI', null]);
+      assert.equal(isPhoto('https://upload.wikimedia.org/wikipedia/commons/thumb/4/41/Lisbon.jpg/330px-Lisbon.jpg'), true);
+      assert.equal(isPhoto('https://upload.wikimedia.org/wikipedia/commons/thumb/a/a8/Flag_of_Portugal.svg/960px-Flag_of_Portugal.svg.png'), false);
+      assert.equal(isPhoto('https://upload.wikimedia.org/wikipedia/commons/thumb/x/xx/Coat_of_arms_of_Lisbon.png/330px-Coat_of_arms_of_Lisbon.png'), false);
+      assert.equal(isPhoto('https://upload.wikimedia.org/wikipedia/commons/x/xx/Portugal_location_map.png'), false);
+      assert.equal(coverSize('https://upload.wikimedia.org/wikipedia/commons/thumb/4/41/Lisbon.jpg/330px-Lisbon.jpg?utm_source=x'), 'https://upload.wikimedia.org/wikipedia/commons/thumb/4/41/Lisbon.jpg/1280px-Lisbon.jpg');
+      const photo = (name) => `https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/${name}.jpg/330px-${name}.jpg`;
+      const pages = {
+        'Lisbon, Portugal': { title: 'Lisbon', thumbnail: { source: photo('Lisbon') }, coordinates: { lat: 38.7, lon: -9.1 } },
+        Split: { title: 'Split', type: 'disambiguation' },
+        'Split, Croatia': { title: 'Split, Croatia', thumbnail: { source: photo('Split') }, coordinates: { lat: 43.5, lon: 16.4 } },
+        Smallville: { title: 'Smallville', thumbnail: { source: photo('Smallville_comic') } }, // no coordinates: not a place
+        'Tokyo, Japan': { title: 'Tokyo', thumbnail: { source: photo('Shinjuku') }, coordinates: { lat: 35.7, lon: 139.7 } },
+        Japan: { title: 'Japan', thumbnail: { source: 'https://upload.wikimedia.org/wikipedia/en/thumb/9/9e/Flag_of_Japan.svg/960px-Flag_of_Japan.svg.png' }, coordinates: { lat: 36, lon: 138 } },
+      };
+      const asked = [];
+      clearExternalCache();
+      setExternalFetch(async (input) => {
+        const url = decodeURIComponent(String(input));
+        asked.push(url);
+        if (url.startsWith('https://query.wikidata.org/sparql')) {
+          return Response.json({ results: { bindings: url.includes('"JP"') ? [{ countryLabel: { value: 'Japan' }, capitalLabel: { value: 'Tokyo' } }] : [] } });
+        }
+        const title = url.split('/summary/')[1]?.replace(/_/g, ' ');
+        return pages[title] ? Response.json(pages[title]) : Response.json({ title: 'Not found' }, { status: 404 });
+      });
+      const cover = (destination) => request(`/api/explore/cover?destination=${encodeURIComponent(destination)}`);
+      const lisbon = await cover('Lisbon, Portugal');
+      assert.deepEqual([lisbon.data.kind, lisbon.data.title, lisbon.data.country_code], ['destination', 'Lisbon', 'PT']);
+      assert.match(lisbon.data.image, /\/1280px-Lisbon\.jpg$/);
+      assert.equal((await cover('Split, Croatia')).data.title, 'Split, Croatia');
+      const japan = await cover('Japan'); // the country page leads with the flag: the capital instead
+      assert.deepEqual([japan.data.kind, japan.data.title], ['capital', 'Tokyo']);
+      assert.equal((await cover('Smallville, Japan')).data.kind, 'capital');
+      assert.deepEqual((await cover('Smallville')).data, { image: null });
+      assert.equal((await cover('')).status, 400);
+      assert.equal((await request('/api/explore/cover?destination=Oslo&x=1')).status, 400);
+      assert.equal((await request('/api/explore/cover?destination=Oslo', { token: null })).status, 401);
+      assert.ok(asked.every((url) => !url.includes(alice) && !url.includes('example.com')));
+      clearExternalCache();
     });
     await t.test('group spending: splits in whole cents, currencies, balances and paybacks', async () => {
       let ratesDown = false;
