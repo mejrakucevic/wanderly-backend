@@ -3,6 +3,10 @@ import test from 'node:test';
 import { once } from 'node:events';
 import { createHash } from 'node:crypto';
 import { createApp } from '../dist/app.js';
+import { clearExternalCache, setExternalFetch } from '../dist/utils/external-fetch.js';
+import { resetOsmState } from '../dist/services/osm.service.js';
+import { configureAi } from '../dist/services/ai/provider.js';
+import { ApiError } from '../dist/utils/api-error.js';
 
 const alice = '00000000-0000-4000-8000-000000000001';
 const bob = '00000000-0000-4000-8000-000000000002';
@@ -34,7 +38,14 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
     user_countries: [{ id: bobCountry, user_id: bob, country_code: 'IT', status: 'visited', visited_at: null }],
     trip_members: [],
     trip_invites: [],
+    checklists: [],
+    checklist_items: [],
+    user_cities: [],
+    diary_photos: [],
+    trip_share_links: [],
+    exchange_rates: [],
   };
+  const removedFiles = [];
   let nextId = 100;
   /** Minimal PostgREST or() filter: "a.eq.x,b.in.(y,z),and(c.eq.w,...)". */
   function orFilter(expression) {
@@ -59,6 +70,8 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       const value = rest.join('.');
       if (op === 'eq') return (row) => String(row[key]) === value;
       if (op === 'in') return (row) => value.slice(1, -1).split(',').includes(row[key]);
+      if (op === 'is' && value === 'null') return (row) => row[key] === null || row[key] === undefined;
+      if (op === 'gt') return (row) => row[key] > value;
       throw new Error(`Unsupported or() term ${text}`);
     };
     const any = split(expression).map(term);
@@ -69,6 +82,14 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
   // Deliberately NO simulated RLS: the API must apply its own ownership filters.
   function client(token) {
     return {
+      storage: {
+        from: () => ({
+          download: async () => ({ data: new Blob([Uint8Array.from([0xff, 0xd8, 0xff])], { type: 'image/jpeg' }), error: null }),
+          createSignedUrl: async (path) => ({ data: { signedUrl: `https://signed.example/${path}` }, error: null }),
+          createSignedUrls: async (paths) => ({ data: paths.map((path) => ({ path, signedUrl: `https://signed.example/${path}` })), error: null }),
+          remove: async (paths) => { removedFiles.push(...paths); return { data: [], error: null }; },
+        }),
+      },
       auth: {
         getUser: async () => tokens[token]
           ? { data: { user: { id: tokens[token], email: emails[tokens[token]] } }, error: null }
@@ -90,6 +111,50 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
           return trip.user_id === me ? 'owner' : tables.trip_members.find((m) => m.trip_id === tripId && m.user_id === me)?.role ?? null;
         };
         const usable = (invite) => invite && invite.expires_at > new Date().toISOString();
+        if (name === 'public_trip') {
+          // Like the SQL function: count the view, then build the answer field by field.
+          const link = tables.trip_share_links.find((l) => l.token_hash === args.p_token_hash && (!l.expires_at || l.expires_at > new Date().toISOString()));
+          if (!link) return { data: null, error: null };
+          link.view_count = (link.view_count ?? 0) + 1;
+          link.last_viewed_at = new Date().toISOString();
+          const trip = tables.trips.find((row) => row.id === link.trip_id);
+          return { data: {
+            trip: { title: trip.title, destination: trip.destination, start_date: trip.start_date, end_date: trip.end_date, description: trip.description ?? null, has_cover: Boolean(trip.cover_image_path) },
+            plan: link.show_plan ? tables.trip_activities.filter((a) => a.trip_id === trip.id).map((a) => ({ category: a.category, icon: a.icon ?? null, title: a.title, description: a.description ?? null, activity_date: a.activity_date, end_date: a.end_date ?? null, start_time: a.start_time ?? null, place: a.place ? { name: a.place.name, address: a.place.address ?? null, lat: a.place.lat, lng: a.place.lng } : null })) : null,
+            diary: link.show_diary ? tables.diary_entries.filter((e) => e.trip_id === trip.id && e.visibility === 'public').map((e) => ({ title: e.title, content: e.content ?? '', entry_date: e.entry_date, place: e.place ? { name: e.place.name, address: e.place.address ?? null, lat: e.place.lat, lng: e.place.lng } : null })) : null,
+          }, error: null };
+        }
+        // The feed functions from supabase/migrations/20261214_feed.sql.
+        const posted = () => tables.diary_entries.filter((e) => e.posted_at && e.visibility === 'public');
+        const profileOf = (id) => tables.profiles.find((p) => p.id === id) ?? {};
+        if (name === 'feed_posts') {
+          const rows = posted()
+            .filter((e) => (!args.p_before || e.posted_at < args.p_before) && (!args.p_author || e.user_id === args.p_author))
+            .sort((a, b) => b.posted_at.localeCompare(a.posted_at) || b.id.localeCompare(a.id))
+            .slice(0, args.p_limit)
+            .map((e) => ({ id: e.id, title: e.title, content: e.content ?? '', entry_date: e.entry_date, place: e.place ?? null, posted_at: e.posted_at, mine: e.user_id === me,
+              author_id: e.user_id, author_full_name: profileOf(e.user_id).full_name ?? null, author_username: profileOf(e.user_id).username ?? null, author_avatar_path: profileOf(e.user_id).avatar_path ?? null }));
+          return { data: rows, error: null };
+        }
+        if (name === 'feed_photos') {
+          const ids = new Set(posted().map((e) => e.id));
+          return { data: tables.diary_photos.filter((p) => args.p_entry_ids.includes(p.entry_id) && ids.has(p.entry_id)).map((p) => ({ id: p.id, entry_id: p.entry_id, storage_path: p.storage_path })), error: null };
+        }
+        const postsBy = (id) => posted().filter((e) => e.user_id === id).length;
+        if (name === 'search_people') {
+          const q = args.p_query.toLowerCase();
+          return { data: tables.profiles.filter((p) => postsBy(p.id) > 0 && ((p.full_name ?? '').toLowerCase().includes(q) || (p.username ?? '').toLowerCase().includes(q)))
+            .map((p) => ({ id: p.id, full_name: p.full_name ?? null, username: p.username ?? null, avatar_path: p.avatar_path ?? null, posts: postsBy(p.id) })), error: null };
+        }
+        if (name === 'public_person') {
+          if (args.p_id !== me && !postsBy(args.p_id)) return { data: [], error: null };
+          const p = profileOf(args.p_id);
+          return { data: [{ id: args.p_id, full_name: p.full_name ?? null, username: p.username ?? null, avatar_path: p.avatar_path ?? null, bio: p.bio ?? null, posts: postsBy(args.p_id) }], error: null };
+        }
+        if (name === 'public_trip_cover') {
+          const link = tables.trip_share_links.find((l) => l.token_hash === args.p_token_hash && (!l.expires_at || l.expires_at > new Date().toISOString()));
+          return { data: link ? tables.trips.find((row) => row.id === link.trip_id)?.cover_image_path ?? null : null, error: null };
+        }
         if (name === 'list_trip_members') {
           if (!roleIn(args.p_trip_id)) return { data: null, error: { code: 'P0002' } };
           const trip = tables.trips.find((row) => row.id === args.p_trip_id);
@@ -123,7 +188,14 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
         let columns = '*';
         function run(single = false) {
           let rows = tables[table].filter((row) => filters.every((matches) => matches(row)));
-          if (operation === 'insert' || operation === 'upsert') {
+          if (operation === 'insert' && Array.isArray(payload)) {
+            rows = payload.map((value) => ({ id: `00000000-0000-4000-8000-${String(nextId++).padStart(12, '0')}`, checked: false, ...value }));
+            tables[table].push(...rows);
+          } else if (table === 'user_cities' && operation === 'insert' && tables.user_cities.some((row) => row.user_id === payload.user_id && row.place_id === payload.place_id)) {
+            return { data: null, error: { code: '23505' } }; // unique (user_id, place_id)
+          } else if (table === 'profiles' && operation === 'upsert' && payload.username && tables.profiles.some((row) => row.id !== payload.id && row.username?.toLowerCase() === payload.username.toLowerCase())) {
+            return { data: null, error: { code: '23505' } }; // profiles_username_unique
+          } else if (operation === 'insert' || operation === 'upsert') {
             const existing = operation === 'upsert' ? tables[table].find((row) => row.id === payload.id) : null;
             const row = existing ?? { id: `00000000-0000-4000-8000-${String(nextId++).padStart(12, '0')}`, ...(table === 'trip_invites' ? { uses: 0, created_at: new Date(Date.now() + nextId).toISOString() } : {}) };
             Object.assign(row, payload);
@@ -144,6 +216,7 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
           or(expression) { filters.push(orFilter(expression)); return query; },
           order() { return query; },
           range(start, end) { page = [start, end]; return query; },
+          limit(count) { page = [0, count - 1]; return query; },
           insert(value) { operation = 'insert'; payload = value; return query; },
           upsert(value) { operation = 'upsert'; payload = value; return query; },
           update(value) { operation = 'update'; payload = value; return query; },
@@ -176,7 +249,7 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       assert.match(await page.text(), /swagger-ui/);
       const { openApiDocument } = await import('../dist/docs/openapi.js');
       const operations = Object.values(openApiDocument.paths).flatMap((item) => Object.keys(item).filter((key) => key !== 'parameters'));
-      assert.equal(operations.length, 40); // 39 API routes + /health
+      assert.equal(operations.length, 78); // 77 API routes + /health
       const tripBody = openApiDocument.paths['/api/trips'].post.requestBody.content['application/json'].schema;
       assert.deepEqual(tripBody.required.sort(), ['destination', 'end_date', 'start_date', 'title']);
       assert.equal(tripBody.additionalProperties, false);
@@ -362,7 +435,7 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       // Diary entries are personal; "trip" visibility shares one with the members.
       const secret = await call('bob', '/api/diary-entries', 'POST', { trip_id: aliceTrip, title: 'Secret' });
       const postcard = await call('bob', '/api/diary-entries', 'POST', { trip_id: aliceTrip, title: 'Postcard', visibility: 'trip' });
-      assert.equal((await call('bob', '/api/diary-entries', 'POST', { trip_id: aliceTrip, title: 'x', visibility: 'public' })).status, 400);
+      assert.equal((await call('bob', '/api/diary-entries', 'POST', { trip_id: aliceTrip, title: 'x', visibility: 'everyone' })).status, 400);
       assert.deepEqual((await call('carol', `/api/diary-entries?trip_id=${aliceTrip}`)).data.map((e) => e.title), ['Postcard']);
       assert.ok((await call('carol', '/api/diary-entries')).data.some((e) => e.title === 'Postcard'));
       assert.equal((await call('carol', `/api/diary-entries/${secret.data.id}`)).status, 404);
@@ -421,6 +494,617 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       const updated = await request('/api/profile', { method: 'PATCH', body: { full_name: 'Alice Updated' } });
       assert.equal(updated.data.id, alice);
       assert.equal(tables.profiles.find((row) => row.id === bob).full_name, 'Bob');
+    });
+    await t.test('cities: search (Photon), add once, own rows only', async () => {
+      const searches = [];
+      setExternalFetch(async (url) => {
+        searches.push(String(url));
+        return new Response(JSON.stringify({ features: [
+          { properties: { osm_type: 'R', osm_id: 2567380, name: 'Sarajevo', state: 'FBiH', countrycode: 'BA' }, geometry: { coordinates: [18.41, 43.86] } },
+          { properties: { osm_type: 'R', osm_id: 3955288, name: 'Saratov', countrycode: 'RU' }, geometry: { coordinates: [46.03, 51.53] } },
+        ] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      });
+      const found = await request('/api/places/search?q=sara&country=BA&lat=43.8&lon=18.4');
+      assert.equal(found.status, 200);
+      assert.deepEqual(found.data.map((place) => place.place_id), ['R2567380']);
+      assert.match(searches[0], /^https:\/\/photon\.komoot\.io\/api\/\?q=sara/);
+      assert.doesNotMatch(searches[0], /alice|valid-/); // nothing about the user leaves the server
+      assert.equal((await request('/api/places/search?q=s')).status, 400);
+
+      const sarajevo = { ...found.data[0], status: 'visited', visited_at: '2026-05-01' };
+      const added = await request('/api/cities', { method: 'POST', body: sarajevo });
+      assert.equal(added.status, 201);
+      assert.equal(added.data.user_id, alice);
+      assert.equal((await request('/api/cities', { method: 'POST', body: sarajevo })).status, 409);
+      assert.equal((await request('/api/cities', { method: 'POST', body: { ...sarajevo, user_id: bob } })).status, 400);
+      assert.equal((await request('/api/cities', { method: 'POST', body: { ...sarajevo, place_id: 'X1' } })).status, 400);
+      // Bob can add the same city for himself, but can't see or change Alice's.
+      assert.equal((await request('/api/cities', { token: 'valid-bob', method: 'POST', body: sarajevo })).status, 201);
+      assert.equal((await request('/api/cities?country=BA', { token: 'valid-bob' })).data.length, 1);
+      assert.equal((await request(`/api/cities/${added.data.id}`, { token: 'valid-bob', method: 'DELETE' })).status, 404);
+      const moved = await request(`/api/cities/${added.data.id}`, { method: 'PATCH', body: { status: 'wishlist' } });
+      assert.equal(moved.data.visited_at, null);
+      assert.equal((await request('/api/cities?country=IT')).data.length, 0);
+      assert.equal((await request(`/api/cities/${added.data.id}`, { method: 'DELETE' })).status, 204);
+    });
+    await t.test('places: lookup (Photon), pins on plan items and diary entries, share links without provider IDs', async () => {
+      const asked = [];
+      setExternalFetch(async (input) => {
+        asked.push(String(input));
+        return new Response(JSON.stringify({ features: [
+          { properties: { osm_type: 'N', osm_id: 42, name: 'Hotel Alfama', street: 'Rua do Salvador', housenumber: '2b', city: 'Lisbon', country: 'Portugal', countrycode: 'pt', osm_value: 'hotel' }, geometry: { coordinates: [-9.13, 38.71] } },
+          { properties: { osm_type: 'N', osm_id: 42, name: 'Hotel Alfama' }, geometry: { coordinates: [-9.13, 38.71] } },
+        ] }), { status: 200 });
+      });
+      const found = await request('/api/places/lookup?q=Hotel%20Alfama&lat=38.7&lng=-9.1');
+      assert.equal(found.status, 200);
+      assert.deepEqual(found.data, [{ name: 'Hotel Alfama', address: 'Rua do Salvador 2b, Lisbon, Portugal', lat: 38.71, lng: -9.13, country_code: 'PT', provider_id: 'osm:N42', kind: 'hotel' }]);
+      assert.match(asked[0], /lat=38\.7&lon=-9\.1/);
+      assert.equal((await request('/api/places/lookup?q=a')).status, 400);
+
+      const trip = (await request('/api/trips', { method: 'POST', body: { title: 'Pins', destination: 'Lisbon', start_date: '2027-05-01', end_date: '2027-05-03' } })).data;
+      const { kind, ...pin } = found.data[0]; // a saved place has no kind
+      assert.equal(kind, 'hotel');
+      const item = await request('/api/activities', { method: 'POST', body: { trip_id: trip.id, category: 'stay', title: 'Hotel', activity_date: '2027-05-01', place: pin } });
+      assert.equal(item.status, 201);
+      assert.deepEqual(item.data.place, pin);
+      assert.equal((await request('/api/activities', { method: 'POST', body: { trip_id: trip.id, category: 'stay', title: 'x', activity_date: '2027-05-01', place: { ...pin, lat: 120 } } })).status, 400);
+      assert.equal((await request('/api/activities', { method: 'POST', body: { trip_id: trip.id, category: 'stay', title: 'x', activity_date: '2027-05-01', place: { ...pin, secret: 1 } } })).status, 400);
+      const entry = await request('/api/diary-entries', { method: 'POST', body: { trip_id: trip.id, title: 'Tram 28', visibility: 'public', place: { name: 'Tram 28', lat: 38.71, lng: -9.13 } } });
+      assert.equal(entry.data.place.name, 'Tram 28');
+
+      // Share links show pins with name, address and coordinates, never the provider ID.
+      const link = await request(`/api/trips/${trip.id}/share-links`, { method: 'POST', body: { show_diary: true } });
+      const page = await (await fetch(`${base}/api/public/trips/${link.data.token}`)).json();
+      assert.deepEqual(page.plan[0].place, { name: 'Hotel Alfama', address: 'Rua do Salvador 2b, Lisbon, Portugal', lat: 38.71, lng: -9.13 });
+      assert.equal(page.diary[0].place.name, 'Tram 28');
+      assert.doesNotMatch(JSON.stringify(page), /osm:/);
+
+      // null removes the pin.
+      const cleared = await request(`/api/activities/${item.data.id}`, { method: 'PATCH', body: { place: null } });
+      assert.equal(cleared.data.place, null);
+      // 30 searches a minute per user.
+      const statuses = [];
+      for (let i = 0; i < 31; i++) statuses.push((await request('/api/places/lookup?q=Hotel%20Alfama', { token: 'valid-dave' })).status);
+      assert.equal(statuses.at(-1), 429);
+    });
+    await t.test('place search falls back to Nominatim on Enter when Photon is down', async () => {
+      resetOsmState();
+      const calls = [];
+      setExternalFetch(async (input) => {
+        const url = String(input);
+        calls.push({ url, at: Date.now() });
+        if (url.startsWith('https://photon.komoot.io/')) return new Response('down', { status: 502 });
+        if (url.startsWith('https://nominatim.openstreetmap.org/search?')) {
+          const params = new URL(url).searchParams;
+          if (params.get('featureType') === 'settlement') {
+            return new Response(JSON.stringify([
+              { osm_type: 'relation', osm_id: 2567380, lat: '43.86', lon: '18.41', name: 'Sarajevo', addresstype: 'city', address: { state: 'FBiH', country_code: 'ba' } },
+              { osm_type: 'node', osm_id: 5, lat: '43.9', lon: '18.3', name: 'Sarajevo village', addresstype: 'village', address: { country_code: 'ba' } },
+            ]), { status: 200 });
+          }
+          return new Response(JSON.stringify([
+            { osm_type: 'way', osm_id: 77, lat: '38.71', lon: '-9.13', name: 'Hotel Alfama', type: 'hotel', address: { road: 'Rua do Salvador', house_number: '2b', city: 'Lisbon', country: 'Portugal', country_code: 'pt' } },
+          ]), { status: 200 });
+        }
+        throw new Error(`Unexpected request ${url}`);
+      });
+      const photonCalls = () => calls.filter((c) => c.url.startsWith('https://photon.komoot.io/')).length;
+      const as = (path) => request(path, { token: 'valid-carol' });
+
+      // While typing: a quick 503, and Photon is skipped for a minute after failing.
+      const typing = await as('/api/places/lookup?q=fallback%20hotel');
+      assert.equal(typing.status, 503);
+      assert.equal(typing.data.error, 'Live place search is unavailable right now. Press Enter to search, or save without a place.');
+      assert.equal((await as('/api/places/search?q=sarajevo&country=BA')).data.error, 'Live city search is unavailable right now. Press Enter to search.');
+      assert.equal(photonCalls(), 1);
+
+      // Enter: Nominatim, mapped to the same shapes.
+      const places = await as('/api/places/lookup?q=fallback%20hotel&lat=38.7&lng=-9.1&submit=1');
+      assert.equal(places.status, 200);
+      assert.deepEqual(places.data, [{ name: 'Hotel Alfama', address: 'Rua do Salvador 2b, Lisbon, Portugal', lat: 38.71, lng: -9.13, country_code: 'PT', provider_id: 'osm:W77', kind: 'hotel' }]);
+      const placeCall = new URL(calls.at(-1).url).searchParams;
+      assert.equal(placeCall.get('format'), 'jsonv2');
+      assert.equal(placeCall.get('addressdetails'), '1');
+      assert.equal(placeCall.get('accept-language'), 'en');
+      assert.equal(placeCall.get('viewbox'), '-10.100,39.700,-8.100,37.700');
+      const cities = await as('/api/places/search?q=sarajevo&country=BA&lat=43.8&lon=18.4&submit=1');
+      assert.deepEqual(cities.data.map((c) => c.place_id), ['R2567380']); // villages are left out
+      const cityCall = new URL(calls.at(-1).url).searchParams;
+      assert.equal(cityCall.get('featureType'), 'settlement');
+      assert.equal(cityCall.get('countrycodes'), 'ba');
+      // At most one Nominatim request every 1.1 s across the server.
+      const nominatimTimes = calls.filter((c) => c.url.startsWith('https://nominatim')).map((c) => c.at);
+      assert.ok(nominatimTimes[1] - nominatimTimes[0] >= 1000);
+      assert.equal(photonCalls(), 1);
+      // A cached search doesn't wait or ask again.
+      const before = calls.length;
+      assert.equal((await as('/api/places/lookup?q=fallback%20hotel&lat=38.7&lng=-9.1&submit=1')).status, 200);
+      assert.equal(calls.length, before);
+      // Too many at once: answered "busy" instead of waiting more than 5 s.
+      const burst = await Promise.all(['a1', 'a2', 'a3', 'a4', 'a5', 'a6'].map((q) => as(`/api/places/lookup?q=${q}&submit=1`)));
+      assert.ok(burst.some((r) => r.status === 503 && /busy/.test(r.data.error)));
+      resetOsmState();
+    });
+    await t.test('explore: a default cover is a photo of the destination city, else of the capital, never a flag', async () => {
+      const { countryCodeOf } = await import('../dist/utils/country-names.js');
+      const { isPhoto, coverSize } = await import('../dist/services/explore.service.js');
+      assert.deepEqual(['Portugal', 'bosnia & herzegovina', 'Bosnia and Herzegovina', 'USA', 'Turkey', 'Türkiye', "Cote d'Ivoire", 'Lisbon'].map(countryCodeOf), ['PT', 'BA', 'BA', 'US', 'TR', 'TR', 'CI', null]);
+      assert.equal(isPhoto('https://upload.wikimedia.org/wikipedia/commons/thumb/4/41/Lisbon.jpg/330px-Lisbon.jpg'), true);
+      assert.equal(isPhoto('https://upload.wikimedia.org/wikipedia/commons/thumb/a/a8/Flag_of_Portugal.svg/960px-Flag_of_Portugal.svg.png'), false);
+      assert.equal(isPhoto('https://upload.wikimedia.org/wikipedia/commons/thumb/x/xx/Coat_of_arms_of_Lisbon.png/330px-Coat_of_arms_of_Lisbon.png'), false);
+      assert.equal(isPhoto('https://upload.wikimedia.org/wikipedia/commons/x/xx/Portugal_location_map.png'), false);
+      assert.equal(coverSize('https://upload.wikimedia.org/wikipedia/commons/thumb/4/41/Lisbon.jpg/330px-Lisbon.jpg?utm_source=x'), 'https://upload.wikimedia.org/wikipedia/commons/thumb/4/41/Lisbon.jpg/1280px-Lisbon.jpg');
+      const photo = (name) => `https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/${name}.jpg/330px-${name}.jpg`;
+      const pages = {
+        'Lisbon, Portugal': { title: 'Lisbon', thumbnail: { source: photo('Lisbon') }, coordinates: { lat: 38.7, lon: -9.1 } },
+        Split: { title: 'Split', type: 'disambiguation' },
+        'Split, Croatia': { title: 'Split, Croatia', thumbnail: { source: photo('Split') }, coordinates: { lat: 43.5, lon: 16.4 } },
+        Smallville: { title: 'Smallville', thumbnail: { source: photo('Smallville_comic') } }, // no coordinates: not a place
+        'Tokyo, Japan': { title: 'Tokyo', thumbnail: { source: photo('Shinjuku') }, coordinates: { lat: 35.7, lon: 139.7 } },
+        Japan: { title: 'Japan', thumbnail: { source: 'https://upload.wikimedia.org/wikipedia/en/thumb/9/9e/Flag_of_Japan.svg/960px-Flag_of_Japan.svg.png' }, coordinates: { lat: 36, lon: 138 } },
+      };
+      const asked = [];
+      clearExternalCache();
+      setExternalFetch(async (input) => {
+        const url = decodeURIComponent(String(input));
+        asked.push(url);
+        if (url.startsWith('https://query.wikidata.org/sparql')) {
+          return Response.json({ results: { bindings: url.includes('"JP"') ? [{ countryLabel: { value: 'Japan' }, capitalLabel: { value: 'Tokyo' } }] : [] } });
+        }
+        const title = url.split('/summary/')[1]?.replace(/_/g, ' ');
+        return pages[title] ? Response.json(pages[title]) : Response.json({ title: 'Not found' }, { status: 404 });
+      });
+      const cover = (destination) => request(`/api/explore/cover?destination=${encodeURIComponent(destination)}`);
+      const lisbon = await cover('Lisbon, Portugal');
+      assert.deepEqual([lisbon.data.kind, lisbon.data.title, lisbon.data.country_code], ['destination', 'Lisbon', 'PT']);
+      assert.match(lisbon.data.image, /\/1280px-Lisbon\.jpg$/);
+      assert.equal((await cover('Split, Croatia')).data.title, 'Split, Croatia');
+      const japan = await cover('Japan'); // the country page leads with the flag: the capital instead
+      assert.deepEqual([japan.data.kind, japan.data.title], ['capital', 'Tokyo']);
+      assert.equal((await cover('Smallville, Japan')).data.kind, 'capital');
+      assert.deepEqual((await cover('Smallville')).data, { image: null });
+      assert.equal((await cover('')).status, 400);
+      assert.equal((await request('/api/explore/cover?destination=Oslo&x=1')).status, 400);
+      assert.equal((await request('/api/explore/cover?destination=Oslo', { token: null })).status, 401);
+      assert.ok(asked.every((url) => !url.includes(alice) && !url.includes('example.com')));
+      clearExternalCache();
+    });
+    await t.test('feed: posting on purpose, public only, no private data; people search and profiles', async () => {
+      const trip = (await request('/api/trips', { method: 'POST', body: { title: 'Secret trip name', destination: 'Hidden place', start_date: '2027-04-01', end_date: '2027-04-05' } })).data;
+      const entry = (body) => request('/api/diary-entries', { method: 'POST', body: { trip_id: trip.id, entry_date: '2027-04-02', ...body } });
+      const feed = (query = '', token = 'valid-bob') => request(`/api/feed${query}`, { token });
+
+      // Only public entries can be posted, and being public is not enough by itself.
+      const notPublic = await entry({ title: 'Mine', visibility: 'trip', in_feed: true });
+      assert.equal(notPublic.status, 400);
+      assert.equal(notPublic.data.error, 'Only public entries can be posted to the feed. Set "Who can read it" to Public.');
+      const quiet = await entry({ title: 'Just public', visibility: 'public' });
+      assert.equal(quiet.data.posted_at ?? null, null);
+      const first = await entry({ title: 'Sunrise', content: 'Wow', visibility: 'public', in_feed: true });
+      assert.ok(first.data.posted_at);
+      const photoPath = `${trip.id}/${alice}/sun.jpg`;
+      tables.diary_photos.push({ id: '00000000-0000-4000-8000-00000000aaaa', entry_id: first.data.id, user_id: alice, storage_path: photoPath, sort_order: 0 });
+      tables.profiles.find((p) => p.id === alice).avatar_path = `${alice}/me.jpg`;
+
+      const shown = await feed();
+      assert.equal(shown.status, 200);
+      assert.deepEqual(shown.data.map((p) => p.title), ['Sunrise']);
+      const post = shown.data[0];
+      assert.deepEqual(Object.keys(post).sort(), ['author', 'content', 'entry_date', 'id', 'mine', 'photos', 'place', 'posted_at', 'title']);
+      assert.deepEqual(Object.keys(post.author).sort(), ['avatar_url', 'id', 'name', 'username']);
+      const aliceName = tables.profiles.find((p) => p.id === alice).full_name;
+      assert.equal(post.author.name, aliceName);
+      assert.equal(post.mine, false);
+      assert.equal(post.photos[0].url, `https://signed.example/${photoPath}`);
+      const text = JSON.stringify(shown.data.map(({ photos, author, ...rest }) => ({ ...rest, author: { ...author, avatar_url: null }, photos: photos.length })));
+      assert.doesNotMatch(text, /example\.com|Secret trip|Hidden place|Just public|trip_id/);
+      assert.doesNotMatch(text, new RegExp(trip.id));
+
+      // Newest first, in pages; posting again keeps the first time; off the feed by choice or by privacy.
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      const second = await entry({ title: 'Sunset', visibility: 'public', in_feed: true });
+      assert.deepEqual((await feed()).data.map((p) => p.title), ['Sunset', 'Sunrise']);
+      const page1 = await feed('?limit=1');
+      assert.deepEqual(page1.data.map((p) => p.title), ['Sunset']);
+      assert.deepEqual((await feed(`?limit=1&before=${encodeURIComponent(page1.data[0].posted_at)}`)).data.map((p) => p.title), ['Sunrise']);
+      assert.deepEqual((await feed(`?author=${bob}`)).data, []);
+      const again = await request(`/api/diary-entries/${first.data.id}`, { method: 'PATCH', body: { in_feed: true } });
+      assert.equal(again.data.posted_at, first.data.posted_at);
+      await request(`/api/diary-entries/${second.data.id}`, { method: 'PATCH', body: { in_feed: false } });
+      await request(`/api/diary-entries/${first.data.id}`, { method: 'PATCH', body: { visibility: 'trip' } });
+      assert.deepEqual((await feed()).data, []);
+      await request(`/api/diary-entries/${first.data.id}`, { method: 'PATCH', body: { visibility: 'public', in_feed: true } });
+
+      // People: findable by name or @username once they have posted; plain text, not patterns.
+      assert.equal((await request('/api/profile', { method: 'PATCH', body: { username: 'alice_travels', bio: 'Sunrises' } })).status, 200);
+      assert.equal((await request('/api/profile', { token: 'valid-bob', method: 'PATCH', body: { username: 'Alice_Travels' } })).data.error, 'This username is taken.');
+      const people = await request('/api/people?q=@alice', { token: 'valid-bob' });
+      assert.deepEqual(people.data.map((p) => [p.name, p.username, p.posts]), [[aliceName, 'alice_travels', 1]]);
+      assert.deepEqual(Object.keys(people.data[0]).sort(), ['avatar_url', 'id', 'name', 'posts', 'username']);
+      assert.deepEqual((await request('/api/people?q=bob', { token: 'valid-carol' })).data, []); // no posts, not findable
+      assert.deepEqual((await request('/api/people?q=%25', { token: 'valid-carol' })).status, 400);
+      assert.deepEqual((await request('/api/people?q=a%25', { token: 'valid-carol' })).data, []);
+      assert.equal((await request('/api/people?q=a', { token: 'valid-carol' })).status, 400);
+      const profile = await request(`/api/people/${alice}`, { token: 'valid-bob' });
+      assert.deepEqual([profile.data.bio, profile.data.posts], ['Sunrises', 1]);
+      assert.equal((await request(`/api/people/${bob}`, { token: 'valid-carol' })).data.error, 'This person has no public posts.');
+      assert.equal((await request(`/api/people/${bob}`, { token: 'valid-bob' })).status, 200); // yourself
+      assert.equal((await request('/api/feed', { token: null })).status, 401);
+    });
+    await t.test('group spending: splits in whole cents, currencies, balances and paybacks', async () => {
+      let ratesDown = false;
+      const rates = { 'USD/EUR': 0.9, 'EUR/USD': 1.1, 'GBP/EUR': 1.2, 'GBP/USD': 1.3 };
+      setExternalFetch(async (input) => {
+        const url = String(input);
+        if (!url.startsWith('https://api.frankfurter.dev/v2/rate/')) throw new Error(`Unexpected request ${url}`);
+        if (ratesDown) throw new Error('down');
+        const [from, to] = url.split('/rate/')[1].split('?')[0].split('/');
+        const rate = rates[`${from}/${to}`];
+        if (!rate) return new Response(JSON.stringify({ message: 'not found' }), { status: 422 });
+        return new Response(JSON.stringify({ base: from, quote: to, date: '2027-06-01', rate }), { status: 200 });
+      });
+      const trip = (await request('/api/trips', { method: 'POST', body: { title: 'Split', destination: 'Rome', start_date: '2027-06-01', end_date: '2027-06-05', currency: 'EUR' } })).data;
+      tables.trip_members.push({ trip_id: trip.id, user_id: bob, role: 'editor' }, { trip_id: trip.id, user_id: carol, role: 'viewer' });
+      const spend = (body, token = 'valid-alice') => request('/api/expenses', { token, method: 'POST', body: { trip_id: trip.id, category: 'food', expense_date: '2027-06-02', ...body } });
+
+      const dinner = await spend({ title: 'Dinner', amount: 10, split: { type: 'equal', user_ids: [alice, bob, carol] } });
+      assert.equal(dinner.status, 201);
+      assert.deepEqual(dinner.data.shares.map((s) => s.amount), [3.34, 3.33, 3.33]); // always adds up exactly
+      assert.equal(dinner.data.paid_by, alice);
+      assert.equal(dinner.data.amount_in_base, 10);
+      assert.equal(dinner.data.fx_source, 'same');
+      assert.equal((await spend({ title: 'x', amount: 10, split: { type: 'exact', shares: [{ user_id: alice, amount: 6 }, { user_id: bob, amount: 3 }] } })).status, 400);
+      assert.equal((await spend({ title: 'x', amount: 10, split: { type: 'percent', shares: [{ user_id: alice, percent: 50 }, { user_id: bob, percent: 40 }] } })).status, 400);
+      assert.equal((await spend({ title: 'x', amount: 10, split: { type: 'equal', user_ids: [alice, dave] } })).status, 400);
+      assert.equal((await spend({ title: 'x', amount: 10, split: { type: 'equal', user_ids: [alice, alice] } })).status, 400);
+      assert.equal((await spend({ title: 'x', amount: 1.234 })).status, 400);
+      assert.equal((await spend({ title: 'x', amount: 5 }, 'valid-carol')).status, 403); // viewers don't log spending
+
+      // Other currencies: the rate of the expense date is frozen; a typed-in rate wins.
+      const taxi = await spend({ title: 'Taxi', amount: 20, currency: 'USD', paid_by: bob, split: { type: 'percent', shares: [{ user_id: bob, percent: 50 }, { user_id: carol, percent: 50 }] } });
+      assert.equal(taxi.status, 201);
+      assert.equal(taxi.data.amount_in_base, 18);
+      assert.equal(taxi.data.fx_rate, 0.9);
+      assert.equal(taxi.data.fx_source, 'frankfurter');
+      const manual = await spend({ title: 'Card', amount: 10, currency: 'GBP', exchange_rate: 1.25 });
+      assert.equal(manual.data.amount_in_base, 12.5);
+      assert.equal(manual.data.fx_source, 'manual');
+      assert.equal((await spend({ title: 'x', amount: 10, currency: 'XYZ' })).status, 400);
+      ratesDown = true;
+      assert.equal((await spend({ title: 'x', amount: 10, currency: 'CHF' })).status, 503);
+      assert.equal((await request('/api/currencies/rate?from=EUR&to=BAM')).data.rate, 1.95583); // the peg works offline
+      ratesDown = false;
+      assert.equal((await request('/api/currencies/rate?from=EUR&to=USD&date=2027-06-01')).data.rate, 1.1);
+
+      // Balances: Alice paid 10 + 12.5, Bob paid 18.
+      const balances = await request(`/api/trips/${trip.id}/balances`);
+      const of = (id) => balances.data.members.find((m) => m.user_id === id);
+      assert.equal(balances.data.total_spent, 40.5);
+      assert.equal(of(alice).paid, 22.5);
+      assert.equal(of(alice).balance, 22.5 - 3.34 - 12.5);
+      assert.equal(of(carol).balance, -(3.33 + 9));
+      assert.equal(of(alice).email, 'alice@example.com');
+      assert.ok(balances.data.settle_up.every((p) => p.amount > 0));
+      assert.equal((await request(`/api/trips/${trip.id}/balances`, { token: 'valid-dave' })).status, 404);
+
+      // Paybacks: a viewer records her own; it changes balances but not total spent.
+      const settle = (body, token) => request(`/api/trips/${trip.id}/settlements`, { token, method: 'POST', body });
+      assert.equal((await settle({ from_user_id: bob, to_user_id: alice, amount: 5 }, 'valid-carol')).status, 403);
+      assert.equal((await settle({ to_user_id: carol, amount: 5 }, 'valid-carol')).status, 400);
+      const paid = await settle({ to_user_id: bob, amount: 9 }, 'valid-carol');
+      assert.equal(paid.status, 201);
+      assert.equal(paid.data.is_settlement, true);
+      const after = await request(`/api/trips/${trip.id}/balances`);
+      assert.equal(after.data.total_spent, 40.5);
+      assert.equal(after.data.members.find((m) => m.user_id === carol).balance, -3.33);
+      assert.equal((await request(`/api/expenses/${paid.data.id}`, { method: 'PATCH', body: { amount: 1 } })).status, 400);
+
+      // Changing the trip currency converts every expense again.
+      const moved = await request(`/api/trips/${trip.id}`, { method: 'PATCH', body: { currency: 'USD' } });
+      assert.equal(moved.status, 200, JSON.stringify(moved.data));
+      const converted = tables.expenses.find((e) => e.id === dinner.data.id);
+      assert.equal(converted.amount_in_base, 11);
+      assert.equal(converted.fx_base, 'USD');
+      // A typed-in rate no longer fits the new currency, so it is looked up.
+      const card = tables.expenses.find((e) => e.id === manual.data.id);
+      assert.equal(card.fx_source, 'frankfurter');
+      assert.equal(card.amount_in_base, 13);
+    });
+    await t.test('share links: owner only, token once, public view without IDs or private data', async () => {
+      const trip = (await request('/api/trips', { method: 'POST', body: { title: 'Follow me', destination: 'Porto', start_date: '2027-10-01', end_date: '2027-10-04', budget: 900 } })).data;
+      await request('/api/activities', { method: 'POST', body: { trip_id: trip.id, category: 'activity', title: 'Port tasting', activity_date: '2027-10-02', cost: 40 } });
+      await request('/api/diary-entries', { method: 'POST', body: { trip_id: trip.id, title: 'Secret', content: 'Only me', visibility: 'private' } });
+      await request('/api/diary-entries', { method: 'POST', body: { trip_id: trip.id, title: 'Postcard', content: 'Hello all', visibility: 'public', entry_date: '2027-10-02' } });
+      tables.trip_members.push({ trip_id: trip.id, user_id: bob, role: 'editor' });
+      const links = `/api/trips/${trip.id}/share-links`;
+
+      assert.equal((await request(links, { token: 'valid-bob', method: 'POST', body: {} })).status, 403);
+      assert.equal((await request(links, { token: 'valid-dave' })).status, 404);
+      assert.equal((await request(links, { method: 'POST', body: { expires_in_days: 400 } })).status, 400);
+      const created = await request(links, { method: 'POST', body: { label: 'Family' } });
+      assert.equal(created.status, 201);
+      assert.match(created.data.token, /^[A-Za-z0-9_-]{43}$/);
+      assert.equal(created.data.show_plan, true);
+      assert.equal(created.data.show_diary, false);
+      assert.equal(created.data.token_hash, undefined);
+      assert.equal(tables.trip_share_links.at(-1).token_hash.length, 64); // only the hash is stored
+      const listed = await request(links);
+      assert.equal(listed.data.length, 1);
+      assert.equal(listed.data[0].token, undefined);
+      assert.equal(listed.data[0].token_hash, undefined);
+
+      // A visitor needs no account and gets only the listed fields.
+      const page = await fetch(`${base}/api/public/trips/${created.data.token}`);
+      assert.equal(page.status, 200);
+      assert.equal(page.headers.get('cache-control'), 'no-store');
+      assert.equal(page.headers.get('x-robots-tag'), 'noindex');
+      assert.equal(page.headers.get('referrer-policy'), 'no-referrer');
+      const shown = await page.json();
+      assert.deepEqual(Object.keys(shown).sort(), ['diary', 'plan', 'trip']);
+      assert.equal(shown.trip.title, 'Follow me');
+      assert.equal(shown.trip.budget, undefined);
+      assert.equal(shown.trip.id, undefined);
+      assert.equal(shown.plan[0].title, 'Port tasting');
+      assert.equal(shown.plan[0].cost, undefined);
+      assert.equal(shown.diary, null); // the diary is off by default
+      assert.equal(shown.trip.cover_url, null);
+      // With a cover, the visitor gets a link through the API, never the storage path (it has IDs).
+      tables.trips.find((row) => row.id === trip.id).cover_image_path = `${trip.id}/${alice}/c.jpg`;
+      const covered = await (await fetch(`${base}/api/public/trips/${created.data.token}`)).json();
+      assert.equal(covered.trip.cover_url, `/api/public/trips/${created.data.token}/cover`);
+      assert.doesNotMatch(JSON.stringify(covered), /00000000-0000-4000-8000/);
+      const image = await fetch(`${base}${covered.trip.cover_url}`);
+      assert.equal(image.status, 200);
+      assert.equal(image.headers.get('content-type'), 'image/jpeg');
+      const text = JSON.stringify(shown);
+      assert.doesNotMatch(text, /00000000-0000-4000-8000|@example\.com|Only me/);
+      assert.equal(tables.trip_share_links.at(-1).view_count, 2); // two visits so far; the cover isn't counted
+
+      // Turning the diary on shows public entries only.
+      const linkId = created.data.id;
+      assert.equal((await request(`${links}/${linkId}`, { method: 'PATCH', body: { show_diary: true, show_plan: false } })).status, 200);
+      const withDiary = await (await fetch(`${base}/api/public/trips/${created.data.token}`)).json();
+      assert.equal(withDiary.plan, null);
+      assert.deepEqual(withDiary.diary.map((e) => e.title), ['Postcard']);
+      assert.equal((await request(`${links}/${linkId}`, { method: 'PATCH', body: {} })).status, 400);
+
+      // Revoked or unknown links stop working; malformed tokens are rejected.
+      assert.equal((await request(`${links}/${linkId}`, { token: 'valid-bob', method: 'DELETE' })).status, 403);
+      assert.equal((await request(`${links}/${linkId}`, { method: 'DELETE' })).status, 204);
+      assert.equal((await fetch(`${base}/api/public/trips/${created.data.token}`)).status, 404);
+      assert.equal((await fetch(`${base}/api/public/trips/short`)).status, 400);
+      // Expired links are neither listed nor opened.
+      const expired = await request(links, { method: 'POST', body: { expires_in_days: 1 } });
+      tables.trip_share_links.at(-1).expires_at = '2000-01-01T00:00:00.000Z';
+      assert.deepEqual((await request(links)).data, []);
+      assert.equal((await fetch(`${base}/api/public/trips/${expired.data.token}`)).status, 404);
+    });
+    await t.test('photos: trip covers and diary photos stay in the uploader’s folder of the trip', async () => {
+      assert.equal((await request('/api/trips', { method: 'POST', body: { title: 'P', destination: 'Oslo', start_date: '2027-09-01', end_date: '2027-09-03', cover_image_path: 'x/y/z.jpg' } })).status, 400);
+      const trip = (await request('/api/trips', { method: 'POST', body: { title: 'Photos', destination: 'Oslo', start_date: '2027-09-01', end_date: '2027-09-03' } })).data;
+      assert.equal((await request(`/api/trips/${trip.id}`, { method: 'PATCH', body: { cover_image_path: `${trip.id}/${bob}/cover.jpg` } })).status, 400);
+      assert.equal((await request(`/api/trips/${trip.id}`, { method: 'PATCH', body: { cover_image_path: `${aliceTrip}/${alice}/cover.jpg` } })).status, 400);
+      const covered = await request(`/api/trips/${trip.id}`, { method: 'PATCH', body: { cover_image_path: `${trip.id}/${alice}/cover.jpg` } });
+      assert.equal(covered.data.cover_image_path, `${trip.id}/${alice}/cover.jpg`);
+
+      const entry = (await request('/api/diary-entries', { method: 'POST', body: { trip_id: trip.id, title: 'Fjords' } })).data;
+      const photos = `/api/diary-entries/${entry.id}/photos`;
+      assert.equal((await request(photos, { method: 'POST', body: { storage_path: `${trip.id}/${alice}/../x.jpg` } })).status, 400);
+      assert.equal((await request(photos, { method: 'POST', body: { storage_path: `${trip.id}/${alice}/a.gif` } })).status, 400);
+      const added = await request(photos, { method: 'POST', body: { storage_path: `${trip.id}/${alice}/1733.jpg` } });
+      assert.equal(added.status, 201);
+      assert.equal(added.data.user_id, alice);
+      const listed = await request(photos);
+      assert.equal(listed.data[0].url, `https://signed.example/${trip.id}/${alice}/1733.jpg`);
+      // Someone outside the trip can't see the entry or its photos.
+      assert.equal((await request(photos, { token: 'valid-dave' })).status, 404);
+      assert.equal((await request(`${photos}/${added.data.id}`, { token: 'valid-dave', method: 'DELETE' })).status, 404);
+      assert.equal((await request(`${photos}/${added.data.id}`, { method: 'DELETE' })).status, 204);
+      assert.ok(removedFiles.includes(`${trip.id}/${alice}/1733.jpg`));
+      assert.deepEqual((await request(photos)).data, []);
+    });
+    await t.test('explore: real country facts, places, holidays and featured destinations', async () => {
+      const asked = [];
+      const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+      setExternalFetch(async (input) => {
+        const url = String(input);
+        asked.push(url);
+        if (url.startsWith('https://query.wikidata.org/sparql')) {
+          if (!decodeURIComponent(url).includes('"BA"')) return json({ results: { bindings: [] } });
+          return json({ results: { bindings: [
+            { countryLabel: { value: 'Bosnia and Herzegovina' }, capitalLabel: { value: 'Sarajevo' }, population: { value: '3816459' }, coord: { value: 'Point(18.41 43.86)' }, languages: { value: 'Bosnian|Croatian' }, currencies: { value: 'BAM' }, article: { value: 'https://en.wikipedia.org/wiki/Bosnia_and_Herzegovina' } },
+            { countryLabel: { value: 'Bosnia and Herzegovina' }, capitalLabel: { value: 'Sarajevo' }, population: { value: '3500000' }, languages: { value: 'Serbian' }, currencies: { value: 'BAM' } },
+          ] } });
+        }
+        if (url.includes('/rest_v1/page/summary/')) {
+          if (url.endsWith('/Nowhere_place')) return json({ title: 'Not found' }, 404);
+          return json({ title: decodeURIComponent(url.split('/summary/')[1]).replace(/_/g, ' '), description: 'A place', extract: 'About it.', thumbnail: { source: 'https://upload.wikimedia.org/t.jpg' }, coordinates: { lat: 35, lon: 135.7 }, content_urls: { mobile: { page: 'https://en.m.wikipedia.org/wiki/X' } } });
+        }
+        if (url.startsWith('https://en.wikipedia.org/w/api.php')) {
+          const titles = new URL(url).searchParams.get('titles').split('|');
+          return json({ query: { pages: titles.map((title) => ({ title, description: 'Nice', extract: 'Lovely.', thumbnail: { source: 'https://upload.wikimedia.org/x.jpg' }, fullurl: 'https://en.wikipedia.org/wiki/X' })) } });
+        }
+        if (url.startsWith('https://date.nager.at/')) {
+          const code = url.split('/').pop();
+          return json([{ date: new Date(Date.now() + 86400000).toISOString().slice(0, 10), name: `${code} Day`, localName: `${code} dan` }, { date: '2099-01-01', name: 'Far away', localName: 'Daleko' }]);
+        }
+        if (url.startsWith('https://api.open-meteo.com/')) return json({ current: { temperature_2m: 3.6, weather_code: 3, time: '2026-12-07T21:00' }, timezone: 'Europe/Sarajevo' });
+        throw new Error(`Unexpected request ${url}`);
+      });
+
+      const country = await request('/api/explore/countries/BA');
+      assert.equal(country.status, 200);
+      assert.equal(country.data.capital, 'Sarajevo');
+      assert.equal(country.data.population, 3816459); // the larger of two population statements
+      assert.deepEqual(country.data.languages.sort(), ['Bosnian', 'Croatian', 'Serbian']);
+      assert.deepEqual(country.data.currencies, ['BAM']);
+      assert.deepEqual(country.data.capital_coordinates, { latitude: 43.86, longitude: 18.41 });
+      assert.equal(country.data.weather.temperature_c, 4);
+      assert.equal(country.data.weather.text, 'Overcast');
+      assert.equal(country.data.about.title, 'Bosnia and Herzegovina');
+      assert.equal(country.data.holidays[0].name, 'BA Day');
+      assert.equal((await request('/api/explore/countries/XX')).status, 404);
+      assert.equal((await request('/api/explore/countries/bosnia')).status, 400);
+      assert.equal((await request('/api/explore/countries/BA', { token: null })).status, 401);
+
+      const place = await request('/api/explore/places/Kyoto');
+      assert.equal(place.status, 200);
+      assert.equal(place.data.image, 'https://upload.wikimedia.org/t.jpg');
+      assert.equal(place.data.weather.emoji, '☁️');
+      assert.equal((await request('/api/explore/places/Nowhere%20place')).status, 404);
+
+      const holidays = await request('/api/explore/holidays?countries=it,JP&days=30');
+      assert.deepEqual(holidays.data.map((h) => h.country_code), ['IT', 'JP']); // "Far away" is outside 30 days
+      assert.equal((await request('/api/explore/holidays?countries=')).status, 400);
+      assert.equal((await request('/api/explore/holidays?countries=AT,BE,CH,DE,ES,FR,GR,HR,IT,NL,PT')).status, 400); // at most 10
+
+      const featured = await request('/api/explore/featured');
+      assert.equal(featured.data.destinations.length, 20);
+      assert.ok(featured.data.themes.some((theme) => theme.id === 'nature'));
+      // Only country codes and place names go out: never tokens or user IDs.
+      assert.ok(asked.every((url) => !/valid-|00000000-0000-4000-8000/.test(url)));
+    });
+    await t.test('packing lists: templates, shared and personal lists, roles and assignees', async () => {
+      const trip = await request('/api/trips', { method: 'POST', body: { title: 'Packing', destination: 'Rome', start_date: '2027-08-01', end_date: '2027-08-05' } });
+      const tripId = trip.data.id;
+      tables.trip_members.push({ trip_id: tripId, user_id: bob, role: 'editor' }, { trip_id: tripId, user_id: carol, role: 'viewer' });
+      const as = (token) => (path, options = {}) => request(path, { ...options, token });
+
+      const templates = await request('/api/checklist-templates');
+      assert.ok(templates.data.some((template) => template.id === 'essentials'));
+      // Essentials + Beach: items with the same text are added once.
+      const created = await as('valid-bob')(`/api/trips/${tripId}/checklists`, { method: 'POST', body: { templates: ['essentials', 'beach'] } });
+      assert.equal(created.status, 201);
+      assert.equal(created.data.title, 'Essentials');
+      assert.equal(created.data.can_edit, true);
+      const texts = created.data.items.map((item) => item.text.toLowerCase());
+      assert.equal(new Set(texts).size, texts.length);
+      assert.ok(texts.includes('passport or id card') && texts.includes('sunscreen'));
+      const listId = created.data.id;
+
+      // A viewer can't make a shared list, but can keep a personal one that nobody else sees.
+      assert.equal((await as('valid-carol')(`/api/trips/${tripId}/checklists`, { method: 'POST', body: { title: 'Ours' } })).status, 403);
+      const personal = await as('valid-carol')(`/api/trips/${tripId}/checklists`, { method: 'POST', body: { title: 'My suitcase', personal: true } });
+      assert.equal(personal.status, 201);
+      assert.deepEqual((await request(`/api/trips/${tripId}/checklists`)).data.map((list) => list.title), ['Essentials']);
+      assert.equal((await request(`/api/checklists/${personal.data.id}`)).status, 404);
+      assert.equal((await as('valid-dave')(`/api/trips/${tripId}/checklists`)).status, 404);
+
+      // Items: assign only to people in the trip; personal lists can't be assigned.
+      assert.equal((await request(`/api/checklists/${listId}/items`, { method: 'POST', body: { items: [{ text: 'Camera', assigned_to: dave }] } })).status, 400);
+      const withCamera = await request(`/api/checklists/${listId}/items`, { method: 'POST', body: { items: [{ text: 'Camera', assigned_to: carol }] } });
+      const camera = withCamera.data.items.find((item) => item.text === 'Camera');
+      assert.equal((await as('valid-carol')(`/api/checklists/${personal.data.id}/items`, { method: 'POST', body: { items: [{ text: 'Book', assigned_to: bob }] } })).status, 400);
+
+      // The viewer ticks the item assigned to her, but nothing else.
+      const ticked = await as('valid-carol')(`/api/checklists/${listId}/items/${camera.id}`, { method: 'PATCH', body: { checked: true } });
+      assert.equal(ticked.status, 200);
+      const tickedCamera = ticked.data.items.find((item) => item.id === camera.id);
+      assert.equal(tickedCamera.checked, true);
+      assert.equal(tickedCamera.checked_by, carol);
+      assert.equal((await as('valid-carol')(`/api/checklists/${listId}/items/${camera.id}`, { method: 'PATCH', body: { text: 'Big camera' } })).status, 403);
+      const other = created.data.items[0];
+      assert.equal((await as('valid-carol')(`/api/checklists/${listId}/items/${other.id}`, { method: 'PATCH', body: { checked: true } })).status, 403);
+
+      // A template added later brings only what is missing; untick all; rename; delete.
+      const before = (await request(`/api/checklists/${listId}`)).data.items.length;
+      const withCity = await request(`/api/checklists/${listId}/items`, { method: 'POST', body: { template: 'city' } });
+      assert.ok(withCity.data.items.length > before);
+      assert.equal((await request(`/api/checklists/${listId}/items`, { method: 'POST', body: { template: 'city' } })).data.items.length, withCity.data.items.length);
+      const reset = await request(`/api/checklists/${listId}/reset`, { method: 'POST' });
+      assert.ok(reset.data.items.every((item) => item.checked === false));
+      assert.equal((await as('valid-carol')(`/api/checklists/${listId}`, { method: 'PATCH', body: { title: 'Mine' } })).status, 403);
+      assert.equal((await request(`/api/checklists/${listId}`, { method: 'PATCH', body: { title: 'Rome bag' } })).data.title, 'Rome bag');
+      assert.equal((await request(`/api/checklists/${listId}/items/${camera.id}`, { method: 'DELETE' })).data.items.some((item) => item.id === camera.id), false);
+      assert.equal((await as('valid-carol')(`/api/checklists/${listId}`, { method: 'DELETE' })).status, 403);
+      assert.equal((await request(`/api/checklists/${listId}`, { method: 'DELETE' })).status, 204);
+      assert.equal((await request(`/api/checklists/${listId}`)).status, 404);
+    });
+    await t.test('AI planner and chat: roles, trip-only context, checked suggestions, clear errors', async () => {
+      const trip = (await request('/api/trips', { method: 'POST', body: { title: 'AI trip', destination: 'Rome', start_date: '2027-06-01', end_date: '2027-06-03', currency: 'EUR' } })).data;
+      tables.trip_members.push({ trip_id: trip.id, user_id: bob, role: 'editor' }, { trip_id: trip.id, user_id: carol, role: 'viewer' });
+      await request('/api/activities', { method: 'POST', body: { trip_id: trip.id, category: 'stay', title: 'Hotel Roma', activity_date: '2027-06-01' } });
+      const plan = (wishes, token = 'valid-alice') => request(`/api/trips/${trip.id}/ai/plan`, { token, method: 'POST', body: wishes ? { wishes } : {} });
+      const ask = (messages, token = 'valid-alice') => request(`/api/trips/${trip.id}/ai/chat`, { token, method: 'POST', body: { messages } });
+
+      configureAi(null);
+      assert.equal((await plan()).status, 503); // no GEMINI_API_KEY
+
+      const calls = [];
+      let answer = {};
+      configureAi(async (req) => { calls.push(req); return typeof answer === 'function' ? answer() : answer; });
+      answer = {
+        summary: 'Three days of Rome.',
+        items: [
+          { category: 'activity', title: 'Colosseum', description: 'Book ahead.', activity_date: '2027-06-02', start_time: '09:00', estimated_cost: 18 },
+          { category: 'food', title: 'Trastevere dinner', description: '', activity_date: '2027-06-01', start_time: '', estimated_cost: 0 },
+          { category: 'activity', title: 'Too late', description: '', activity_date: '2027-06-09', start_time: '10:00', estimated_cost: 5 },
+          { category: 'party', title: 'Bad category', description: '', activity_date: '2027-06-02', start_time: '', estimated_cost: 0 },
+          { category: 'activity', title: '  ', description: '', activity_date: '2027-06-02', start_time: '', estimated_cost: 0 },
+          { category: 'activity', title: 'Bad time', description: '', activity_date: '2027-06-03', start_time: '25:99', estimated_cost: -3 },
+          'nonsense',
+        ],
+      };
+      const suggested = await plan('museums and pasta');
+      assert.equal(suggested.status, 200);
+      assert.equal(suggested.data.summary, 'Three days of Rome.');
+      assert.deepEqual(suggested.data.items.map((item) => item.title), ['Trastevere dinner', 'Colosseum', 'Bad time']);
+      assert.deepEqual(suggested.data.items[1], { category: 'activity', title: 'Colosseum', description: 'Book ahead.', activity_date: '2027-06-02', start_time: '09:00', cost: 18 });
+      assert.equal(suggested.data.items[2].start_time, null);
+      assert.equal(suggested.data.items[2].cost, null);
+      // The model sees the trip and its plan, never emails or user IDs.
+      const sent = JSON.stringify(calls.at(-1));
+      assert.match(sent, /Rome/);
+      assert.match(sent, /Hotel Roma/);
+      assert.match(sent, /museums and pasta/);
+      for (const secret of [alice, bob, carol, 'alice@example.com', trip.id]) assert.equal(sent.includes(secret), false);
+      // Suggestions fit the normal plan endpoint as they are.
+      const { cost, ...rest } = suggested.data.items[1];
+      assert.equal((await request('/api/activities', { method: 'POST', body: { trip_id: trip.id, ...rest, cost } })).status, 201);
+
+      assert.equal((await plan(undefined, 'valid-bob')).status, 200);
+      assert.equal((await plan(undefined, 'valid-carol')).status, 403); // viewers can't plan
+      assert.equal((await plan(undefined, 'valid-dave')).status, 404); // outsiders don't see the trip
+      assert.equal((await plan('x'.repeat(1001))).status, 400);
+
+      answer = { reply: 'Try the Pantheon at 9.', proposals: [{ category: 'activity', title: 'Pantheon', description: '', activity_date: '2027-06-03', start_time: '09:00', estimated_cost: 5 }] };
+      const chat = await ask([{ role: 'user', content: 'What else?' }, { role: 'assistant', content: 'Ask me.' }, { role: 'user', content: 'Morning ideas?' }]);
+      assert.equal(chat.status, 200);
+      assert.equal(chat.data.reply, 'Try the Pantheon at 9.');
+      assert.equal(chat.data.proposals.length, 1);
+      assert.deepEqual(calls.at(-1).turns.map((turn) => turn.role), ['user', 'model', 'user']);
+      const viewer = await ask([{ role: 'user', content: 'Ideas?' }], 'valid-carol');
+      assert.equal(viewer.status, 200);
+      assert.deepEqual(viewer.data.proposals, []); // viewers get answers, not plan items
+      assert.equal((await ask([{ role: 'user', content: 'Hi' }], 'valid-dave')).status, 404);
+      assert.equal((await ask([{ role: 'assistant', content: 'Hi' }])).status, 400);
+      assert.equal((await ask([])).status, 400);
+      assert.equal((await ask(Array.from({ length: 21 }, () => ({ role: 'user', content: 'Hi' })))).status, 400);
+
+      answer = { reply: '', proposals: 'nope' };
+      const empty = await ask([{ role: 'user', content: 'Hi' }]);
+      assert.equal(empty.status, 200);
+      assert.ok(empty.data.reply.length > 0);
+      assert.deepEqual(empty.data.proposals, []);
+
+      answer = () => { throw new ApiError(429, 'The AI has reached its free limit for now. Please try again in a minute.'); };
+      const limited = await ask([{ role: 'user', content: 'Hi' }], 'valid-bob');
+      assert.equal(limited.status, 429);
+      assert.match(limited.data.message ?? limited.data.error ?? '', /free limit/);
+
+      // Ten AI requests a minute per person.
+      answer = { reply: 'ok', proposals: [] };
+      const statuses = [];
+      for (let i = 0; i < 11; i++) statuses.push((await ask([{ role: 'user', content: 'Hi' }], 'valid-carol')).status);
+      assert.equal(statuses.at(-1), 429);
+      configureAi(null);
+    });
+    await t.test('public pages allow 60 requests a minute per IP', async () => {
+      const statuses = [];
+      for (let i = 0; i < 61; i++) statuses.push((await fetch(`${base}/api/public/trips/${'x'.repeat(43)}`)).status);
+      assert.equal(statuses.at(-1), 429);
+      assert.ok(statuses.slice(0, 50).every((status) => status === 404));
     });
   } finally {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));

@@ -15,6 +15,8 @@ export type Database = {
           created_at: string;
           updated_at: string;
           visibility: string;
+          place: unknown | null;
+          posted_at: string | null;
         };
         Insert: {
           id?: string;
@@ -27,6 +29,8 @@ export type Database = {
           created_at?: string;
           updated_at?: string;
           visibility?: string;
+          place?: unknown | null;
+          posted_at?: string | null;
         };
         Update: {
           id?: string;
@@ -39,6 +43,8 @@ export type Database = {
           created_at?: string;
           updated_at?: string;
           visibility?: string;
+          place?: unknown | null;
+          posted_at?: string | null;
         };
         Relationships: [];
       };
@@ -80,6 +86,16 @@ export type Database = {
           expense_date: string;
           created_at: string;
           updated_at: string;
+          currency: string | null;
+          paid_by: string | null;
+          split_type: string;
+          shares: unknown;
+          amount_in_base: number | null;
+          fx_base: string | null;
+          fx_rate: number | null;
+          fx_rate_date: string | null;
+          fx_source: string | null;
+          is_settlement: boolean;
         };
         Insert: {
           id?: string;
@@ -91,6 +107,16 @@ export type Database = {
           expense_date?: string;
           created_at?: string;
           updated_at?: string;
+          currency?: string | null;
+          paid_by?: string | null;
+          split_type?: string;
+          shares?: unknown;
+          amount_in_base?: number | null;
+          fx_base?: string | null;
+          fx_rate?: number | null;
+          fx_rate_date?: string | null;
+          fx_source?: string | null;
+          is_settlement?: boolean;
         };
         Update: {
           id?: string;
@@ -102,6 +128,16 @@ export type Database = {
           expense_date?: string;
           created_at?: string;
           updated_at?: string;
+          currency?: string | null;
+          paid_by?: string | null;
+          split_type?: string;
+          shares?: unknown;
+          amount_in_base?: number | null;
+          fx_base?: string | null;
+          fx_rate?: number | null;
+          fx_rate_date?: string | null;
+          fx_source?: string | null;
+          is_settlement?: boolean;
         };
         Relationships: [];
       };
@@ -201,6 +237,7 @@ export type Database = {
           cost: number | null;
           end_date: string | null;
           icon: string | null;
+          place: unknown | null;
         };
         Insert: {
           id?: string;
@@ -219,6 +256,7 @@ export type Database = {
           cost?: number | null;
           end_date?: string | null;
           icon?: string | null;
+          place?: unknown | null;
         };
         Update: {
           id?: string;
@@ -237,6 +275,7 @@ export type Database = {
           cost?: number | null;
           end_date?: string | null;
           icon?: string | null;
+          place?: unknown | null;
         };
         Relationships: [];
       };
@@ -393,6 +432,201 @@ export type Database = {
         };
         Relationships: [];
       };
+      checklists: {
+        Row: {
+          id: string;
+          trip_id: string;
+          user_id: string;
+          title: string;
+          kind: string;
+          personal: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          trip_id: string;
+          user_id?: string;
+          title: string;
+          kind?: string;
+          personal?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          trip_id?: string;
+          user_id?: string;
+          title?: string;
+          kind?: string;
+          personal?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      checklist_items: {
+        Row: {
+          id: string;
+          checklist_id: string;
+          text: string;
+          quantity: number;
+          category: string | null;
+          assigned_to: string | null;
+          checked: boolean;
+          checked_by: string | null;
+          checked_at: string | null;
+          sort_order: number;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          checklist_id: string;
+          text: string;
+          quantity?: number;
+          category?: string | null;
+          assigned_to?: string | null;
+          checked?: boolean;
+          checked_by?: string | null;
+          checked_at?: string | null;
+          sort_order?: number;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          checklist_id?: string;
+          text?: string;
+          quantity?: number;
+          category?: string | null;
+          assigned_to?: string | null;
+          checked?: boolean;
+          checked_by?: string | null;
+          checked_at?: string | null;
+          sort_order?: number;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      user_cities: {
+        Row: {
+          id: string;
+          user_id: string;
+          place_id: string;
+          name: string;
+          country_code: string;
+          region: string | null;
+          latitude: number;
+          longitude: number;
+          status: string;
+          visited_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id?: string;
+          place_id: string;
+          name: string;
+          country_code: string;
+          region?: string | null;
+          latitude: number;
+          longitude: number;
+          status?: string;
+          visited_at?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          place_id?: string;
+          name?: string;
+          country_code?: string;
+          region?: string | null;
+          latitude?: number;
+          longitude?: number;
+          status?: string;
+          visited_at?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      trip_share_links: {
+        Row: {
+          id: string;
+          trip_id: string;
+          token_hash: string;
+          created_by: string;
+          label: string | null;
+          show_plan: boolean;
+          show_diary: boolean;
+          expires_at: string | null;
+          view_count: number;
+          last_viewed_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          trip_id: string;
+          token_hash: string;
+          created_by?: string;
+          label?: string | null;
+          show_plan?: boolean;
+          show_diary?: boolean;
+          expires_at?: string | null;
+          view_count?: number;
+          last_viewed_at?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          trip_id?: string;
+          token_hash?: string;
+          created_by?: string;
+          label?: string | null;
+          show_plan?: boolean;
+          show_diary?: boolean;
+          expires_at?: string | null;
+          view_count?: number;
+          last_viewed_at?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      exchange_rates: {
+        Row: {
+          user_id: string;
+          base: string;
+          quote: string;
+          date: string;
+          rate: number;
+          rate_date: string;
+          source: string;
+          expires_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          user_id?: string;
+          base: string;
+          quote: string;
+          date: string;
+          rate: number;
+          rate_date: string;
+          source: string;
+          expires_at?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          user_id?: string;
+          base?: string;
+          quote?: string;
+          date?: string;
+          rate?: number;
+          rate_date?: string;
+          source?: string;
+          expires_at?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: { [_ in never]: never };
     Functions: {
@@ -401,6 +635,13 @@ export type Database = {
       list_trip_members: { Args: { p_trip_id: string }; Returns: { user_id: string; email: string | null; role: string; joined_at: string }[] };
       preview_trip_invite: { Args: { p_token_hash: string }; Returns: { trip_id: string; title: string; destination: string; start_date: string; end_date: string; role: string; expires_at: string; already_member: boolean }[] };
       accept_trip_invite: { Args: { p_token_hash: string }; Returns: { trip_id: string; role: string }[] };
+      checklist_access: { Args: { p_checklist_id: string }; Returns: string | null };
+      public_trip: { Args: { p_token_hash: string }; Returns: unknown | null };
+      public_trip_cover: { Args: { p_token_hash: string }; Returns: string | null };
+      feed_posts: { Args: { p_limit: number; p_before: string | null; p_author: string | null }; Returns: { id: string; title: string; content: string; entry_date: string; place: unknown | null; posted_at: string; mine: boolean; author_id: string; author_full_name: string | null; author_username: string | null; author_avatar_path: string | null }[] };
+      feed_photos: { Args: { p_entry_ids: string[] }; Returns: { id: string; entry_id: string; storage_path: string }[] };
+      search_people: { Args: { p_query: string }; Returns: { id: string; full_name: string | null; username: string | null; avatar_path: string | null; posts: number }[] };
+      public_person: { Args: { p_id: string }; Returns: { id: string; full_name: string | null; username: string | null; avatar_path: string | null; bio: string | null; posts: number }[] };
     };
     Enums: { [_ in never]: never };
     CompositeTypes: { [_ in never]: never };

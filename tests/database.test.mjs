@@ -69,8 +69,8 @@ test('exported columns and policies (not the hosted database)', async (t) => {
     });
 
     await t.test('exported policies block cross-user reads and writes on every table when RLS is enabled', async () => {
-      // trip_members and trip_invites come from the trip members migration, tested in trip-members.migration.test.mjs.
-      for (const table of tables.filter((name) => !['trip_members', 'trip_invites'].includes(name))) {
+      // Tables added by later migrations have their own rules and tests (trip-members and checklists migration tests).
+      for (const table of tables.filter((name) => !['trip_members', 'trip_invites', 'checklists', 'checklist_items', 'trip_share_links', 'exchange_rates'].includes(name))) {
         await db.exec('reset role;');
         const tableColumns = columns.filter((column) => column.table_name === table);
         const values = {};

@@ -85,6 +85,36 @@ Except for `/api/auth/register` and `/api/auth/login`, all `/api` endpoints requ
 | POST | `/api/countries` | Add a country: `{ country_code: "BA", status: "visited" \| "wishlist", visited_at? }`; 409 if already listed |
 | PATCH | `/api/countries/:id` | Change status or visit date; moving to `wishlist` clears `visited_at` |
 | DELETE | `/api/countries/:id` | Remove own country |
+| GET | `/api/checklist-templates` | Ready-made packing and to-do lists (Essentials, Beach, City break, Winter, Hiking, Business, Before you go) |
+| GET | `/api/trips/:id/checklists` | The trip's shared lists and my personal ones, with items and `can_edit` |
+| POST | `/api/trips/:id/checklists` | Create a list: `{ title?, kind?, personal?, templates? }`; shared lists need the owner or an editor, anyone in the trip can make a personal list |
+| GET / PATCH / DELETE | `/api/checklists/:id` | Get, rename (`{ title }`) or delete a list |
+| POST | `/api/checklists/:id/items` | Add up to 50 items `{ items: [{ text, quantity?, category?, assigned_to? }] }`, or `{ template }` to add what is missing from a template |
+| PATCH / DELETE | `/api/checklists/:id/items/:itemId` | Edit, tick (`{ checked }`) or delete an item; a viewer may tick only items assigned to them |
+| POST | `/api/checklists/:id/reset` | Untick everything |
+| GET | `/api/places/search?q=…&country=BA&lat=&lon=` | Search cities and towns (OpenStreetMap via Photon); only the search text and country are sent, results cached for a day |
+| GET | `/api/cities?country=BA` | My cities, A–Z |
+| POST | `/api/cities` | Add a city from the search: `{ place_id, name, country_code, region?, latitude, longitude, status, visited_at? }`; 409 if already listed |
+| PATCH / DELETE | `/api/cities/:id` | Change status or visit date (wishlist clears the date), or remove |
+| GET | `/api/explore/featured` | Featured destinations by theme with Wikipedia photo and description (one batched Wikipedia request, cached a week) |
+| GET | `/api/explore/countries/:code` | Country facts from Wikidata (capital, population, languages, currencies), Wikipedia description and photo, weather in the capital (Open-Meteo), upcoming public holidays (Nager.Date) |
+| GET | `/api/explore/places/:title` | A city or place by English Wikipedia title: description, photo, weather |
+| GET | `/api/explore/holidays?countries=IT,JP&days=90` | Upcoming public holidays in up to 10 countries, soonest first |
+| GET | `/api/explore/cover?destination=Lisbon,%20Portugal` | A photo for a trip without its own cover: the destination city on Wikipedia ("City, Country" first, must have coordinates), else its country's capital; flags, coats of arms and maps are skipped; 1280 px thumbnail; `{ image: null }` when none. Nothing is stored |
+| GET | `/api/feed?limit=20&before=<posted_at>&author=<user id>` | Posted public diary entries, newest first: `{ id, title, content, entry_date, place, posted_at, mine, author: { id, name, username, avatar_url }, photos: [{ id, url }] }`; never emails, trips or other entries. Post with `in_feed: true` on a public diary entry (400 otherwise); `in_feed: false`, or making it less than public, takes it off |
+| GET | `/api/people?q=` | People who have posted, by name or username (2+ characters, leading "@" ignored, plain text); at most 20; 60 searches a minute |
+| GET | `/api/people/:id` | `{ id, name, username, avatar_url, bio, posts }`; 404 "This person has no public posts." unless they posted (or it is you) |
+| GET / POST | `/api/diary-entries/:id/photos` | Photos of an entry with one-hour links; the author registers a photo uploaded to `trip-photos/<trip id>/<own id>/<file>` (at most 10) |
+| DELETE | `/api/diary-entries/:id/photos/:photoId` | Remove a photo and its file (author only) |
+| GET / POST | `/api/trips/:id/share-links` | Public read-only links (owner only): list without tokens, with `view_count` and `last_viewed_at`; create `{ label?, show_plan?, show_diary?, expires_in_days? (1–365) }` returns the token once |
+| PATCH / DELETE | `/api/trips/:id/share-links/:linkId` | Change `label`, `show_plan`, `show_diary`, or revoke (owner only) |
+| GET | `/api/public/trips/:token` | **No sign-in.** `{ trip, plan, diary }` built field by field by `public_trip()`: no IDs, emails, members, costs, expenses or budget; diary only `public` entries and only when `show_diary`. 60 requests a minute per IP; `no-store`, `noindex`, `no-referrer` |
+| GET | `/api/public/trips/:token/cover` | **No sign-in.** The shared trip's cover image, streamed so its storage path (which contains IDs) is never shown |
+| GET | `/api/trips/:id/balances` | Per person `paid`, `share` and `balance` in the trip currency, `total_spent`, and greedy `settle_up` suggestions |
+| POST | `/api/trips/:id/settlements` | Record a payback `{ to_user_id, amount, from_user_id?, currency?, date? }` (an expense with `is_settlement: true`: changes balances, not total spent). Viewers record only payments they made or received |
+| GET | `/api/currencies/rate?from=&to=&date=` | Exchange rate preview (Frankfurter; EUR↔BAM peg 1.95583 when it is down; otherwise 503: enter a rate) |
+| GET | `/api/places/lookup?q=&lat=&lng=&limit=` | Any place (hotels, museums, addresses) from Photon: `{ name, address, lat, lng, country_code, provider_id, kind }`; cached a week, 30 searches a minute per user (shared with `/api/places/search`). Plan items and diary entries accept `place: { name, lat, lng, address?, country_code?, provider_id? }`; `null` removes it |
+| | **When Photon is down** | It is skipped for 60 s; while typing, both place searches answer 503 "Press Enter to search". With `submit=1` (Enter) they use Nominatim (`format=jsonv2`, `viewbox` ±1°, for cities `featureType=settlement` and `countrycodes`, only `city`/`town`). Per Nominatim's policy: never while typing, one request every 1.1 s across the server (503 "busy" past 5 s), results cached a week |
 | GET | `/api/trips/:id/members` | Owner and members with email and role (any member) |
 | PATCH | `/api/trips/:id/members/:userId` | Change a member's role: `{ role: "editor" \| "viewer" }` (owner only) |
 | DELETE | `/api/trips/:id/members/:userId` | Remove a member (owner), or leave the trip with your own user ID |
@@ -115,7 +145,20 @@ Ported from the Wanderly web backend. A trip can be shared with other people, wh
 - **Leaving:** a member leaves with `DELETE /api/trips/:id/members/<their own ID>`. The plan items and expenses they added stay in the trip; their diary entries stay theirs.
 - **Enforced twice:** the database enforces these rules with RLS and database functions (`20261204_trip_members.sql`), and the API checks them again before every query.
 
-The six other database tables have types but no API endpoints yet. File uploads, AI, expenses/location features, API hosting, and password recovery are future work. The existing database has not been changed by this repository split.
+The six other database tables have types but no API endpoints yet. API hosting, and password recovery are future work. The existing database has not been changed by this repository split.
+
+## AI trip planner and chat
+
+Uses Google Gemini through `@google/genai`. Put a free API key from [Google AI Studio](https://aistudio.google.com/apikey) in `.env` as `GEMINI_API_KEY` (never commit it). `GEMINI_MODEL` defaults to `gemini-4-hydrogen`, which is on the free tier. Without a key the two endpoints answer 503 and everything else works.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/api/trips/:id/ai/plan` | `{ wishes? }` → `{ summary, items }`: suggested plan items (editors and owner) |
+| POST | `/api/trips/:id/ai/chat` | `{ messages: [{ role: "user" \| "assistant", content }] }` (at most 20, last one the user's) → `{ reply, proposals }` (any member; only editors get proposals) |
+
+- **Nothing is saved.** The app adds the suggestions a person picks with `POST /api/activities`, so the normal checks apply. Suggestions outside the trip dates or with a wrong category are dropped.
+- **What Gemini sees:** the trip's title, destination, dates, currency, budget, notes, plan and spending totals. Never emails, user IDs or names of members. The chat history is kept by the app, not the server.
+- **Free tier:** Google may use what is sent to improve its products, and the app tells people that trip details go to Google. Each person can make 10 AI requests a minute; when Google's free quota runs out, the API answers 429.
 
 ## Checks
 
@@ -153,6 +196,13 @@ New schema changes live in `supabase/migrations/` and are applied by hand in the
 | `20261204_trip_members.sql` | Trip sharing. Required by the sharing endpoints and by the new access rules on trips, plan items, expenses and diary entries. Details below the table. |
 | `20261205_fix_trip_create.sql` | Fixes creating trips (403 / RLS error) after the first version of `20261204_trip_members.sql`. Run it only if that older version was already run in Supabase. |
 | `20261207_profile_photos.sql` | Private Storage bucket `avatars` for profile photos: each user reads and writes only `<their user id>/…`. The app uploads there; `PATCH /api/profile` accepts an `avatar_path` only inside the user's own folder. |
+| `20261208_checklists.sql` | Packing and to-do lists: `checklists` and `checklist_items` with role-based RLS (shared lists: everyone reads, owner/editors change; personal lists: only their creator). Leaving a trip deletes your personal lists there and unassigns your items. Needs `20261204_trip_members.sql`. |
+| `20261209_user_cities.sql` | Cities you visited or want to visit: `user_cities`, one row per user and OpenStreetMap place, own rows only. |
+| `20261210_trip_photos.sql` | Private Storage bucket `trip-photos` for trip covers and diary photos (`<trip id>/<user id>/<file>`): upload into your own folder of a trip you are in; others in the trip see a file only when it is the cover or in an entry shared with the trip. Trip covers are set with `PATCH /api/trips/:id { cover_image_path }`. |
+| `20261211_share_links.sql` | Public share links: `trip_share_links` (owner-only RLS, SHA-256 token hash, view count), `public_trip()` and `public_trip_cover()` for visitors without an account, diary visibility `public`, and a Storage rule that lets visitors load only a shared trip's cover. Needs `20261204` and `20261210`. |
+| `20261212_group_expenses.sql` | Group spending: expense `currency`, `paid_by`, `split_type`, `shares` (jsonb), `amount_in_base` and the frozen rate (`fx_*`), `is_settlement`; viewers may insert their own paybacks; `exchange_rates` cache with own rows per user. Needs `20261204`. |
+| `20261213_places.sql` | `place` (jsonb, shape checked) on `trip_activities` and `diary_entries`; share links show pins (name, address, coordinates; no `provider_id`). Run after `20261211` (it replaces `public_trip()`). |
+| `20261214_feed.sql` | Feed: `diary_entries.posted_at` (only on public entries; a trigger clears it when an entry stops being public), unique usernames (ignoring case; fails if two profiles already share one), `feed_posts()`, `feed_photos()`, `search_people()`, `public_person()` returning only listed fields, and Storage rules so signed-in users can load posted photos and posters' profile photos. Needs `20261207`, `20261210`, `20261211`, `20261213`. |
 
 `20261204_trip_members.sql` changes the following:
 

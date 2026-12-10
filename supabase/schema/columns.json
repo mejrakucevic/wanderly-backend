@@ -168,6 +168,76 @@
         "column_default":  "now()"
     },
     {
+        "table_name":  "expenses",
+        "column_name":  "currency",
+        "data_type":  "text",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
+        "table_name":  "expenses",
+        "column_name":  "paid_by",
+        "data_type":  "uuid",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
+        "table_name":  "expenses",
+        "column_name":  "split_type",
+        "data_type":  "text",
+        "is_nullable":  "NO",
+        "column_default":  "'equal'::text"
+    },
+    {
+        "table_name":  "expenses",
+        "column_name":  "shares",
+        "data_type":  "jsonb",
+        "is_nullable":  "NO",
+        "column_default":  "'[]'::jsonb"
+    },
+    {
+        "table_name":  "expenses",
+        "column_name":  "amount_in_base",
+        "data_type":  "numeric",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
+        "table_name":  "expenses",
+        "column_name":  "fx_base",
+        "data_type":  "text",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
+        "table_name":  "expenses",
+        "column_name":  "fx_rate",
+        "data_type":  "numeric",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
+        "table_name":  "expenses",
+        "column_name":  "fx_rate_date",
+        "data_type":  "date",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
+        "table_name":  "expenses",
+        "column_name":  "fx_source",
+        "data_type":  "text",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
+        "table_name":  "expenses",
+        "column_name":  "is_settlement",
+        "data_type":  "boolean",
+        "is_nullable":  "NO",
+        "column_default":  "false"
+    },
+    {
         "table_name":  "locations",
         "column_name":  "id",
         "data_type":  "uuid",
@@ -420,6 +490,13 @@
         "column_default":  null
     },
     {
+        "table_name":  "trip_activities",
+        "column_name":  "place",
+        "data_type":  "jsonb",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
         "table_name":  "trip_locations",
         "column_name":  "trip_id",
         "data_type":  "uuid",
@@ -588,6 +665,20 @@
         "column_default":  "'private'::text"
     },
     {
+        "table_name":  "diary_entries",
+        "column_name":  "place",
+        "data_type":  "jsonb",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
+        "table_name":  "diary_entries",
+        "column_name":  "posted_at",
+        "data_type":  "timestamp with time zone",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
         "table_name":  "trip_members",
         "column_name":  "trip_id",
         "data_type":  "uuid",
@@ -673,6 +764,356 @@
     },
     {
         "table_name":  "trip_invites",
+        "column_name":  "created_at",
+        "data_type":  "timestamp with time zone",
+        "is_nullable":  "NO",
+        "column_default":  "now()"
+    },
+    {
+        "table_name":  "checklists",
+        "column_name":  "id",
+        "data_type":  "uuid",
+        "is_nullable":  "NO",
+        "column_default":  "gen_random_uuid()"
+    },
+    {
+        "table_name":  "checklists",
+        "column_name":  "trip_id",
+        "data_type":  "uuid",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "checklists",
+        "column_name":  "user_id",
+        "data_type":  "uuid",
+        "is_nullable":  "NO",
+        "column_default":  "auth.uid()"
+    },
+    {
+        "table_name":  "checklists",
+        "column_name":  "title",
+        "data_type":  "text",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "checklists",
+        "column_name":  "kind",
+        "data_type":  "text",
+        "is_nullable":  "NO",
+        "column_default":  "'packing'::text"
+    },
+    {
+        "table_name":  "checklists",
+        "column_name":  "personal",
+        "data_type":  "boolean",
+        "is_nullable":  "NO",
+        "column_default":  "false"
+    },
+    {
+        "table_name":  "checklists",
+        "column_name":  "created_at",
+        "data_type":  "timestamp with time zone",
+        "is_nullable":  "NO",
+        "column_default":  "now()"
+    },
+    {
+        "table_name":  "checklists",
+        "column_name":  "updated_at",
+        "data_type":  "timestamp with time zone",
+        "is_nullable":  "NO",
+        "column_default":  "now()"
+    },
+    {
+        "table_name":  "checklist_items",
+        "column_name":  "id",
+        "data_type":  "uuid",
+        "is_nullable":  "NO",
+        "column_default":  "gen_random_uuid()"
+    },
+    {
+        "table_name":  "checklist_items",
+        "column_name":  "checklist_id",
+        "data_type":  "uuid",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "checklist_items",
+        "column_name":  "text",
+        "data_type":  "text",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "checklist_items",
+        "column_name":  "quantity",
+        "data_type":  "integer",
+        "is_nullable":  "NO",
+        "column_default":  "1"
+    },
+    {
+        "table_name":  "checklist_items",
+        "column_name":  "category",
+        "data_type":  "text",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
+        "table_name":  "checklist_items",
+        "column_name":  "assigned_to",
+        "data_type":  "uuid",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
+        "table_name":  "checklist_items",
+        "column_name":  "checked",
+        "data_type":  "boolean",
+        "is_nullable":  "NO",
+        "column_default":  "false"
+    },
+    {
+        "table_name":  "checklist_items",
+        "column_name":  "checked_by",
+        "data_type":  "uuid",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
+        "table_name":  "checklist_items",
+        "column_name":  "checked_at",
+        "data_type":  "timestamp with time zone",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
+        "table_name":  "checklist_items",
+        "column_name":  "sort_order",
+        "data_type":  "integer",
+        "is_nullable":  "NO",
+        "column_default":  "0"
+    },
+    {
+        "table_name":  "checklist_items",
+        "column_name":  "created_at",
+        "data_type":  "timestamp with time zone",
+        "is_nullable":  "NO",
+        "column_default":  "now()"
+    },
+    {
+        "table_name":  "user_cities",
+        "column_name":  "id",
+        "data_type":  "uuid",
+        "is_nullable":  "NO",
+        "column_default":  "gen_random_uuid()"
+    },
+    {
+        "table_name":  "user_cities",
+        "column_name":  "user_id",
+        "data_type":  "uuid",
+        "is_nullable":  "NO",
+        "column_default":  "auth.uid()"
+    },
+    {
+        "table_name":  "user_cities",
+        "column_name":  "place_id",
+        "data_type":  "text",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "user_cities",
+        "column_name":  "name",
+        "data_type":  "text",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "user_cities",
+        "column_name":  "country_code",
+        "data_type":  "text",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "user_cities",
+        "column_name":  "region",
+        "data_type":  "text",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
+        "table_name":  "user_cities",
+        "column_name":  "latitude",
+        "data_type":  "double precision",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "user_cities",
+        "column_name":  "longitude",
+        "data_type":  "double precision",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "user_cities",
+        "column_name":  "status",
+        "data_type":  "text",
+        "is_nullable":  "NO",
+        "column_default":  "'visited'::text"
+    },
+    {
+        "table_name":  "user_cities",
+        "column_name":  "visited_at",
+        "data_type":  "date",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
+        "table_name":  "user_cities",
+        "column_name":  "created_at",
+        "data_type":  "timestamp with time zone",
+        "is_nullable":  "NO",
+        "column_default":  "now()"
+    },
+    {
+        "table_name":  "trip_share_links",
+        "column_name":  "id",
+        "data_type":  "uuid",
+        "is_nullable":  "NO",
+        "column_default":  "gen_random_uuid()"
+    },
+    {
+        "table_name":  "trip_share_links",
+        "column_name":  "trip_id",
+        "data_type":  "uuid",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "trip_share_links",
+        "column_name":  "token_hash",
+        "data_type":  "text",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "trip_share_links",
+        "column_name":  "created_by",
+        "data_type":  "uuid",
+        "is_nullable":  "NO",
+        "column_default":  "auth.uid()"
+    },
+    {
+        "table_name":  "trip_share_links",
+        "column_name":  "label",
+        "data_type":  "text",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
+        "table_name":  "trip_share_links",
+        "column_name":  "show_plan",
+        "data_type":  "boolean",
+        "is_nullable":  "NO",
+        "column_default":  "true"
+    },
+    {
+        "table_name":  "trip_share_links",
+        "column_name":  "show_diary",
+        "data_type":  "boolean",
+        "is_nullable":  "NO",
+        "column_default":  "false"
+    },
+    {
+        "table_name":  "trip_share_links",
+        "column_name":  "expires_at",
+        "data_type":  "timestamp with time zone",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
+        "table_name":  "trip_share_links",
+        "column_name":  "view_count",
+        "data_type":  "integer",
+        "is_nullable":  "NO",
+        "column_default":  "0"
+    },
+    {
+        "table_name":  "trip_share_links",
+        "column_name":  "last_viewed_at",
+        "data_type":  "timestamp with time zone",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
+        "table_name":  "trip_share_links",
+        "column_name":  "created_at",
+        "data_type":  "timestamp with time zone",
+        "is_nullable":  "NO",
+        "column_default":  "now()"
+    },
+    {
+        "table_name":  "exchange_rates",
+        "column_name":  "user_id",
+        "data_type":  "uuid",
+        "is_nullable":  "NO",
+        "column_default":  "auth.uid()"
+    },
+    {
+        "table_name":  "exchange_rates",
+        "column_name":  "base",
+        "data_type":  "text",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "exchange_rates",
+        "column_name":  "quote",
+        "data_type":  "text",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "exchange_rates",
+        "column_name":  "date",
+        "data_type":  "date",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "exchange_rates",
+        "column_name":  "rate",
+        "data_type":  "numeric",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "exchange_rates",
+        "column_name":  "rate_date",
+        "data_type":  "date",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "exchange_rates",
+        "column_name":  "source",
+        "data_type":  "text",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "exchange_rates",
+        "column_name":  "expires_at",
+        "data_type":  "timestamp with time zone",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
+        "table_name":  "exchange_rates",
         "column_name":  "created_at",
         "data_type":  "timestamp with time zone",
         "is_nullable":  "NO",
