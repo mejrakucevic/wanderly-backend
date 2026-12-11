@@ -149,7 +149,7 @@ The six other database tables have types but no API endpoints yet. API hosting, 
 
 ## AI trip planner and chat
 
-Uses Google Gemini through `@google/genai`. Put a free API key from [Google AI Studio](https://aistudio.google.com/apikey) in `.env` as `GEMINI_API_KEY` (never commit it). `GEMINI_MODEL` defaults to `gemini-4-hydrogen`, which is on the free tier. Without a key the two endpoints answer 503 and everything else works.
+Uses Google Gemini through `@google/genai`. Put a free API key from [Google AI Studio](https://aistudio.google.com/apikey) in `.env` as `GEMINI_API_KEY` (never commit it). `GEMINI_MODEL` defaults to `gemini-3.5-flash-lite` (free tier); it answers a plan in seconds, where larger models took minutes or were often overloaded. Without a key the two endpoints answer 503 and everything else works.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
