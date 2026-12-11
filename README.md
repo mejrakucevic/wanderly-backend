@@ -149,7 +149,7 @@ The six other database tables have types but no API endpoints yet. API hosting, 
 
 ## AI trip planner and chat
 
-Uses Google Gemini through `@google/genai`. Put a free API key from [Google AI Studio](https://aistudio.google.com/apikey) in `.env` as `GEMINI_API_KEY` (never commit it). `GEMINI_MODEL` defaults to `gemini-4-hydrogen`, which is on the free tier. Without a key the two endpoints answer 503 and everything else works.
+Uses Google Gemini through `@google/genai`. Put a free API key from [Google AI Studio](https://aistudio.google.com/apikey) in `.env` as `GEMINI_API_KEY` (never commit it). `GEMINI_MODEL` defaults to `gemini-3.5-flash-lite` (free tier); it answers a plan in seconds, where larger models took minutes or were often overloaded. Without a key the two endpoints answer 503 and everything else works.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -203,6 +203,7 @@ New schema changes live in `supabase/migrations/` and are applied by hand in the
 | `20261212_group_expenses.sql` | Group spending: expense `currency`, `paid_by`, `split_type`, `shares` (jsonb), `amount_in_base` and the frozen rate (`fx_*`), `is_settlement`; viewers may insert their own paybacks; `exchange_rates` cache with own rows per user. Needs `20261204`. |
 | `20261213_places.sql` | `place` (jsonb, shape checked) on `trip_activities` and `diary_entries`; share links show pins (name, address, coordinates; no `provider_id`). Run after `20261211` (it replaces `public_trip()`). |
 | `20261214_feed.sql` | Feed: `diary_entries.posted_at` (only on public entries; a trigger clears it when an entry stops being public), unique usernames (ignoring case; fails if two profiles already share one), `feed_posts()`, `feed_photos()`, `search_people()`, `public_person()` returning only listed fields, and Storage rules so signed-in users can load posted photos and posters' profile photos. Needs `20261207`, `20261210`, `20261211`, `20261213`. |
+| `20261215_diary_photo_paths.sql` | Lets diary photos use trip folders (`<trip id>/<user id>/<file>`): replaces the hosted rule `diary_photos_check` (path must start with `<user id>/`), which made adding photos fail. Old paths stay valid. |
 
 `20261204_trip_members.sql` changes the following:
 
