@@ -671,6 +671,8 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       const { countryCodeOf } = await import('../dist/utils/country-names.js');
       const { isPhoto, coverSize } = await import('../dist/services/explore.service.js');
       assert.deepEqual(['Portugal', 'bosnia & herzegovina', 'Bosnia and Herzegovina', 'USA', 'Turkey', 'Türkiye', "Cote d'Ivoire", 'Lisbon'].map(countryCodeOf), ['PT', 'BA', 'BA', 'US', 'TR', 'TR', 'CI', null]);
+      // Names that an old code (FX, DD, YD…) shares with today's one.
+      assert.deepEqual(['France', 'Germany', 'Yemen', 'Vietnam'].map(countryCodeOf), ['FR', 'DE', 'YE', 'VN']);
       assert.equal(isPhoto('https://upload.wikimedia.org/wikipedia/commons/thumb/4/41/Lisbon.jpg/330px-Lisbon.jpg'), true);
       assert.equal(isPhoto('https://upload.wikimedia.org/wikipedia/commons/thumb/a/a8/Flag_of_Portugal.svg/960px-Flag_of_Portugal.svg.png'), false);
       assert.equal(isPhoto('https://upload.wikimedia.org/wikipedia/commons/thumb/x/xx/Coat_of_arms_of_Lisbon.png/330px-Coat_of_arms_of_Lisbon.png'), false);
