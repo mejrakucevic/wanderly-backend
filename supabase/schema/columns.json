@@ -1118,5 +1118,89 @@
         "data_type":  "timestamp with time zone",
         "is_nullable":  "NO",
         "column_default":  "now()"
+    },
+    {
+        "table_name":  "trip_capsules",
+        "column_name":  "id",
+        "data_type":  "uuid",
+        "is_nullable":  "NO",
+        "column_default":  "gen_random_uuid()"
+    },
+    {
+        "table_name":  "trip_capsules",
+        "column_name":  "trip_id",
+        "data_type":  "uuid",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "trip_capsules",
+        "column_name":  "created_by",
+        "data_type":  "uuid",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
+        "table_name":  "trip_capsules",
+        "column_name":  "title",
+        "data_type":  "text",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "trip_capsules",
+        "column_name":  "opens_on",
+        "data_type":  "date",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "trip_capsules",
+        "column_name":  "created_at",
+        "data_type":  "timestamp with time zone",
+        "is_nullable":  "NO",
+        "column_default":  "now()"
+    },
+    {
+        "table_name":  "capsule_notes",
+        "column_name":  "id",
+        "data_type":  "uuid",
+        "is_nullable":  "NO",
+        "column_default":  "gen_random_uuid()"
+    },
+    {
+        "table_name":  "capsule_notes",
+        "column_name":  "capsule_id",
+        "data_type":  "uuid",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "capsule_notes",
+        "column_name":  "user_id",
+        "data_type":  "uuid",
+        "is_nullable":  "NO",
+        "column_default":  null
+    },
+    {
+        "table_name":  "capsule_notes",
+        "column_name":  "message",
+        "data_type":  "text",
+        "is_nullable":  "NO",
+        "column_default":  "''::text"
+    },
+    {
+        "table_name":  "capsule_notes",
+        "column_name":  "photo_path",
+        "data_type":  "text",
+        "is_nullable":  "YES",
+        "column_default":  null
+    },
+    {
+        "table_name":  "capsule_notes",
+        "column_name":  "created_at",
+        "data_type":  "timestamp with time zone",
+        "is_nullable":  "NO",
+        "column_default":  "now()"
     }
 ]

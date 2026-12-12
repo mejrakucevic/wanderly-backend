@@ -43,6 +43,8 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
     user_cities: [],
     diary_photos: [],
     trip_share_links: [],
+    trip_capsules: [],
+    capsule_notes: [],
     exchange_rates: [],
   };
   const removedFiles = [];
@@ -123,6 +125,45 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
             plan: link.show_plan ? tables.trip_activities.filter((a) => a.trip_id === trip.id).map((a) => ({ category: a.category, icon: a.icon ?? null, title: a.title, description: a.description ?? null, activity_date: a.activity_date, end_date: a.end_date ?? null, start_time: a.start_time ?? null, place: a.place ? { name: a.place.name, address: a.place.address ?? null, lat: a.place.lat, lng: a.place.lng } : null })) : null,
             diary: link.show_diary ? tables.diary_entries.filter((e) => e.trip_id === trip.id && e.visibility === 'public').map((e) => ({ title: e.title, content: e.content ?? '', entry_date: e.entry_date, place: e.place ? { name: e.place.name, address: e.place.address ?? null, lat: e.place.lat, lng: e.place.lng } : null })) : null,
           }, error: null };
+        }
+        // The capsule functions from supabase/migrations/20261216_time_capsules.sql.
+        if (name.includes('capsule')) {
+          const fail = (code) => ({ data: null, error: { code } });
+          const id = () => `00000000-0000-4000-8000-${String(nextId++).padStart(12, '0')}`;
+          const today = new Date().toISOString().slice(0, 10);
+          const role = roleIn(args.p_trip_id);
+          if (!role) return fail('P0002');
+          if (name === 'list_trip_capsules') {
+            return { data: tables.trip_capsules.filter((c) => c.trip_id === args.p_trip_id).map((c) => {
+              const notes = tables.capsule_notes.filter((n) => n.capsule_id === c.id);
+              return { id: c.id, title: c.title, opens_on: c.opens_on, is_open: c.opens_on <= today, created_at: 'now', can_delete: c.created_by === me || role === 'owner',
+                i_added: notes.some((n) => n.user_id === me), authors: notes.map((n) => ({ user_id: n.user_id, name: null })), notes: c.opens_on <= today ? notes.map((n) => ({ ...n, name: null })) : null };
+            }), error: null };
+          }
+          if (name === 'create_trip_capsule') {
+            if (args.p_opens_on <= today) return fail('22023');
+            const capsule = { id: id(), trip_id: args.p_trip_id, created_by: me, title: args.p_title, opens_on: args.p_opens_on };
+            tables.trip_capsules.push(capsule);
+            tables.capsule_notes.push({ id: id(), capsule_id: capsule.id, user_id: me, message: args.p_message, photo_path: args.p_photo_path });
+            return { data: capsule.id, error: null };
+          }
+          const capsule = tables.trip_capsules.find((c) => c.id === args.p_capsule_id && c.trip_id === args.p_trip_id);
+          if (!capsule) return fail('P0002');
+          const mine = tables.capsule_notes.find((n) => n.capsule_id === capsule.id && n.user_id === me);
+          if (name === 'delete_trip_capsule') {
+            if (capsule.created_by !== me && role !== 'owner') return fail('42501');
+            tables.trip_capsules = tables.trip_capsules.filter((c) => c !== capsule);
+            return { data: mine?.photo_path ?? null, error: null };
+          }
+          if (capsule.opens_on <= today) return fail('55000');
+          if (name === 'add_capsule_note') {
+            if (mine) return fail('23505');
+            tables.capsule_notes.push({ id: id(), capsule_id: capsule.id, user_id: me, message: args.p_message, photo_path: args.p_photo_path });
+            return { data: 'note', error: null };
+          }
+          if (!mine) return fail('P0002');
+          tables.capsule_notes = tables.capsule_notes.filter((n) => n !== mine);
+          return { data: mine.photo_path, error: null };
         }
         // The feed functions from supabase/migrations/20261214_feed.sql.
         const posted = () => tables.diary_entries.filter((e) => e.posted_at && e.visibility === 'public');
@@ -249,7 +290,7 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       assert.match(await page.text(), /swagger-ui/);
       const { openApiDocument } = await import('../dist/docs/openapi.js');
       const operations = Object.values(openApiDocument.paths).flatMap((item) => Object.keys(item).filter((key) => key !== 'parameters'));
-      assert.equal(operations.length, 78); // 77 API routes + /health
+      assert.equal(operations.length, 83); // 82 API routes + /health
       const tripBody = openApiDocument.paths['/api/trips'].post.requestBody.content['application/json'].schema;
       assert.deepEqual(tripBody.required.sort(), ['destination', 'end_date', 'start_date', 'title']);
       assert.equal(tripBody.additionalProperties, false);
@@ -1099,6 +1140,45 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       for (let i = 0; i < 11; i++) statuses.push((await ask([{ role: 'user', content: 'Hi' }], 'valid-carol')).status);
       assert.equal(statuses.at(-1), 429);
       configureAi(null);
+    });
+    await t.test('time capsules: sealed until the date, one message each, roles and photos', async () => {
+      const trip = (await request('/api/trips', { method: 'POST', body: { title: 'Capsule', destination: 'Prague', start_date: '2027-06-01', end_date: '2027-06-03', currency: 'EUR' } })).data;
+      tables.trip_members.push({ trip_id: trip.id, user_id: bob, role: 'editor' }, { trip_id: trip.id, user_id: carol, role: 'viewer' });
+      const url = `/api/trips/${trip.id}/capsules`;
+      const opens = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
+      const start = (body, token = 'valid-alice') => request(url, { token, method: 'POST', body: { title: 'Us, later', opens_on: opens, ...body } });
+      const path = `${trip.id}/${alice}/secret.jpg`;
+
+      assert.equal((await start({})).status, 400); // a message or a photo
+      assert.equal((await start({ message: 'x', opens_on: '2020-01-01' })).status, 400);
+      assert.equal((await start({ message: 'x', photo_path: `${trip.id}/${bob}/a.jpg` })).status, 400);
+      assert.equal((await start({ message: 'x' }, 'valid-dave')).status, 404);
+      const created = await start({ message: 'Alice secret', photo_path: path });
+      assert.equal(created.status, 201);
+      const one = `${url}/${created.data.id}`;
+
+      const note = (message, token) => request(`${one}/notes`, { token, method: 'POST', body: { message } });
+      assert.equal((await note('Carol secret', 'valid-carol')).status, 201); // viewers join in
+      assert.equal((await note('Again', 'valid-carol')).status, 409);
+      assert.equal((await note('Hi', 'valid-dave')).status, 404);
+      const sealed = await request(url);
+      assert.equal(sealed.data[0].notes, null);
+      assert.equal(JSON.stringify(sealed.data).includes('secret'), false);
+      assert.equal((await request(url, { token: 'valid-dave' })).status, 404);
+
+      assert.equal((await request(`${one}/notes`, { token: 'valid-carol', method: 'DELETE' })).status, 204);
+      assert.equal((await note('Carol again', 'valid-carol')).status, 201);
+      assert.equal((await request(one, { token: 'valid-bob', method: 'DELETE' })).status, 403);
+
+      tables.trip_capsules.find((c) => c.id === created.data.id).opens_on = '2020-01-01';
+      const open = await request(url, { token: 'valid-bob' });
+      assert.deepEqual(open.data[0].notes.map((n) => n.message), ['Alice secret', 'Carol again']);
+      assert.equal(open.data[0].notes[0].photo_url, `https://signed.example/${path}`);
+      assert.equal('photo_path' in open.data[0].notes[0], false);
+      assert.equal((await note('Late', 'valid-bob')).status, 409);
+      assert.equal((await request(`${one}/notes`, { method: 'DELETE' })).status, 409);
+      assert.equal((await request(one, { method: 'DELETE' })).status, 204);
+      assert.equal((await request(one, { method: 'DELETE' })).status, 404);
     });
     await t.test('public pages allow 60 requests a minute per IP', async () => {
       const statuses = [];

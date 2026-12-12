@@ -147,6 +147,18 @@ Ported from the Wanderly web backend. A trip can be shared with other people, wh
 
 The six other database tables have types but no API endpoints yet. API hosting, and password recovery are future work. The existing database has not been changed by this repository split.
 
+## Time capsules
+
+Everyone in a trip (viewers too) can seal one message per capsule, with an optional photo. Nobody can read them until the opening date, their authors included: the tables cannot be read directly, and the database functions return messages only once the capsule is open. Days are counted in UTC.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/api/trips/:id/capsules` | Capsules with who has added something; `notes` is `null` while sealed |
+| POST | `/api/trips/:id/capsules` | Start one: `{ title, opens_on, message?, photo_path? }` (message or photo; tomorrow to 10 years ahead) |
+| DELETE | `/api/trips/:id/capsules/:capsuleId` | Delete it with every message (whoever started it, or the owner) |
+| POST | `/api/trips/:id/capsules/:capsuleId/notes` | Add your message: `{ message?, photo_path? }` |
+| DELETE | `/api/trips/:id/capsules/:capsuleId/notes` | Take your message out, while sealed |
+
 ## AI trip planner and chat
 
 Uses Google Gemini through `@google/genai`. Put a free API key from [Google AI Studio](https://aistudio.google.com/apikey) in `.env` as `GEMINI_API_KEY` (never commit it). `GEMINI_MODEL` defaults to `gemini-3.5-flash-lite` (free tier); it answers a plan in seconds, where larger models took minutes or were often overloaded. Without a key the two endpoints answer 503 and everything else works.
@@ -204,6 +216,7 @@ New schema changes live in `supabase/migrations/` and are applied by hand in the
 | `20261213_places.sql` | `place` (jsonb, shape checked) on `trip_activities` and `diary_entries`; share links show pins (name, address, coordinates; no `provider_id`). Run after `20261211` (it replaces `public_trip()`). |
 | `20261214_feed.sql` | Feed: `diary_entries.posted_at` (only on public entries; a trigger clears it when an entry stops being public), unique usernames (ignoring case; fails if two profiles already share one), `feed_posts()`, `feed_photos()`, `search_people()`, `public_person()` returning only listed fields, and Storage rules so signed-in users can load posted photos and posters' profile photos. Needs `20261207`, `20261210`, `20261211`, `20261213`. |
 | `20261215_diary_photo_paths.sql` | Lets diary photos use trip folders (`<trip id>/<user id>/<file>`): replaces the hosted rule `diary_photos_check` (path must start with `<user id>/`), which made adding photos fail. Old paths stay valid. |
+| `20261216_time_capsules.sql` | Time capsules: `trip_capsules`, `capsule_notes` (no direct access), the functions that read and change them, and Storage rules that hide sealed photos from everyone. Needs `20261204`, `20261210`. |
 
 `20261204_trip_members.sql` changes the following:
 

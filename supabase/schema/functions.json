@@ -135,5 +135,51 @@
       "bio": "text?",
       "posts": "integer"
     }
+  },
+  {
+    "name": "list_trip_capsules",
+    "args": {
+      "p_trip_id": "uuid"
+    },
+    "returns": "jsonb"
+  },
+  {
+    "name": "create_trip_capsule",
+    "args": {
+      "p_trip_id": "uuid",
+      "p_title": "text",
+      "p_opens_on": "date",
+      "p_message": "text",
+      "p_photo_path": "text?"
+    },
+    "returns": "uuid"
+  },
+  {
+    "name": "add_capsule_note",
+    "args": {
+      "p_trip_id": "uuid",
+      "p_capsule_id": "uuid",
+      "p_message": "text",
+      "p_photo_path": "text?"
+    },
+    "returns": "uuid"
+  },
+  {
+    "name": "remove_capsule_note",
+    "args": {
+      "p_trip_id": "uuid",
+      "p_capsule_id": "uuid"
+    },
+    "returns": "text",
+    "nullable": true
+  },
+  {
+    "name": "delete_trip_capsule",
+    "args": {
+      "p_trip_id": "uuid",
+      "p_capsule_id": "uuid"
+    },
+    "returns": "text",
+    "nullable": true
   }
 ]

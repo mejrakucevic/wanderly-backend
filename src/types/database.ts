@@ -627,6 +627,60 @@ export type Database = {
         };
         Relationships: [];
       };
+      trip_capsules: {
+        Row: {
+          id: string;
+          trip_id: string;
+          created_by: string | null;
+          title: string;
+          opens_on: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          trip_id: string;
+          created_by?: string | null;
+          title: string;
+          opens_on: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          trip_id?: string;
+          created_by?: string | null;
+          title?: string;
+          opens_on?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      capsule_notes: {
+        Row: {
+          id: string;
+          capsule_id: string;
+          user_id: string;
+          message: string;
+          photo_path: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          capsule_id: string;
+          user_id: string;
+          message?: string;
+          photo_path?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          capsule_id?: string;
+          user_id?: string;
+          message?: string;
+          photo_path?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: { [_ in never]: never };
     Functions: {
@@ -642,6 +696,11 @@ export type Database = {
       feed_photos: { Args: { p_entry_ids: string[] }; Returns: { id: string; entry_id: string; storage_path: string }[] };
       search_people: { Args: { p_query: string }; Returns: { id: string; full_name: string | null; username: string | null; avatar_path: string | null; posts: number }[] };
       public_person: { Args: { p_id: string }; Returns: { id: string; full_name: string | null; username: string | null; avatar_path: string | null; bio: string | null; posts: number }[] };
+      list_trip_capsules: { Args: { p_trip_id: string }; Returns: unknown };
+      create_trip_capsule: { Args: { p_trip_id: string; p_title: string; p_opens_on: string; p_message: string; p_photo_path: string | null }; Returns: string };
+      add_capsule_note: { Args: { p_trip_id: string; p_capsule_id: string; p_message: string; p_photo_path: string | null }; Returns: string };
+      remove_capsule_note: { Args: { p_trip_id: string; p_capsule_id: string }; Returns: string | null };
+      delete_trip_capsule: { Args: { p_trip_id: string; p_capsule_id: string }; Returns: string | null };
     };
     Enums: { [_ in never]: never };
     CompositeTypes: { [_ in never]: never };

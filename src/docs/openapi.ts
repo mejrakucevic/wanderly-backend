@@ -1,4 +1,5 @@
 import { aiChatRequest, aiPlanRequest } from '../validators/ai.validator.js';
+import { capsuleNote, createCapsule } from '../validators/capsule.validator.js';
 import { z } from 'zod';
 import { createActivity, updateActivity } from '../validators/activity.validator.js';
 import { login, register } from '../validators/auth.validator.js';
@@ -38,6 +39,7 @@ const errors = {
 const idParameter = { name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } };
 const userIdParameter = { name: 'userId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } };
 const itemIdParameter = { name: 'itemId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } };
+const capsuleIdParameter = { name: 'capsuleId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } };
 const inviteIdParameter = { name: 'inviteId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } };
 const tokenParameter = { name: 'token', in: 'path', required: true, schema: { type: 'string', pattern: '^[A-Za-z0-9_-]{43}$' }, description: 'The token from the invite link' };
 const pageParameters = [
@@ -268,6 +270,20 @@ export const openApiDocument = {
         requestBody: body(aiChatRequest),
         responses: { 200: ok('{ reply, proposals: [plan item suggestions] }'), ...errors, 404: errorResponse('Trip not found'), 429: errorResponse('Too many requests or the free AI limit is reached'), 502: errorResponse('The AI did not answer'), 503: errorResponse('AI is not set up on this server') },
       },
+    },
+    '/api/trips/{id}/capsules': {
+      parameters: [idParameter],
+      get: { tags: ['Time capsules'], summary: 'Time capsules of a trip. "notes" is null until the opening date (UTC), for everyone', responses: { 200: ok('[{ id, title, opens_on, is_open, i_added, can_delete, authors, notes }]'), ...errors, 404: errorResponse('Trip not found') } },
+      post: { tags: ['Time capsules'], summary: 'Start a capsule with your own sealed message (anyone in the trip)', requestBody: body(createCapsule), responses: { 201: ok('{ id }'), ...errors, 404: errorResponse('Trip not found') } },
+    },
+    '/api/trips/{id}/capsules/{capsuleId}': {
+      parameters: [idParameter, capsuleIdParameter],
+      delete: { tags: ['Time capsules'], summary: 'Delete a capsule with every message in it (whoever started it, or the trip owner)', responses: { 204: { description: 'Deleted' }, ...errors, 403: errorResponse('Not yours to delete'), 404: errorResponse('Capsule not found') } },
+    },
+    '/api/trips/{id}/capsules/{capsuleId}/notes': {
+      parameters: [idParameter, capsuleIdParameter],
+      post: { tags: ['Time capsules'], summary: 'Seal your message in a capsule (one per person)', requestBody: body(capsuleNote), responses: { 201: ok('{ id }'), ...errors, 404: errorResponse('Capsule not found'), 409: errorResponse('Already added, or already open') } },
+      delete: { tags: ['Time capsules'], summary: 'Take your message out, while the capsule is sealed', responses: { 204: { description: 'Removed' }, ...errors, 404: errorResponse('No message of yours'), 409: errorResponse('Already open') } },
     },
     '/api/currencies/rate': {
       get: {
