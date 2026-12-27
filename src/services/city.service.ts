@@ -107,3 +107,58 @@ export async function searchPlaces({ q, country, lat, lon, submit }: PlaceSearch
   const extra = { ...viewbox(lat, lon), featureType: 'settlement', ...(country ? { countrycodes: country.toLowerCase() } : {}) };
   return citiesFromNominatim(await nominatim(q, 20, extra), country);
 }
+
+type OverpassNode = { type: string; id: number; lat?: number; lon?: number; tags?: Record<string, string> };
+const BIGGEST_CITIES = 60;
+const OVERPASS = 'https://overpass-api.de/api/interpreter';
+
+/** "1 234 567", "1,234,567" or "1.234.567" → 1234567; null when it isn't a number. */
+export function parsePopulation(value?: string) {
+  const digits = value?.split(/[;(]/)[0].replace(/[\s,.\u00a0\u202f']/g, '');
+  return digits && /^\d{1,10}$/.test(digits) ? Number(digits) : null;
+}
+
+/** Overpass nodes → cities, biggest first (those without a population last, A–Z). */
+export function citiesFromOverpass(elements: OverpassNode[], country: string) {
+  const seen = new Set<string>();
+  const cities = [];
+  for (const element of elements) {
+    const name = (element.tags?.['name:en'] || element.tags?.name)?.trim();
+    if (element.type !== 'node' || !name || !Number.isFinite(element.lat) || !Number.isFinite(element.lon)) continue;
+    const placeId = `N${element.id}`;
+    if (seen.has(placeId) || !/^N[0-9]{1,15}$/.test(placeId)) continue;
+    seen.add(placeId);
+    cities.push({
+      place_id: placeId,
+      name: name.slice(0, 120),
+      country_code: country,
+      region: element.tags?.['is_in:state'] ?? element.tags?.['is_in:province'] ?? element.tags?.['is_in:region'] ?? null,
+      latitude: element.lat as number,
+      longitude: element.lon as number,
+      population: parsePopulation(element.tags?.population),
+    });
+  }
+  return cities
+    .sort((a, b) => (b.population ?? -1) - (a.population ?? -1) || a.name.localeCompare(b.name))
+    .slice(0, BIGGEST_CITIES);
+}
+
+/**
+ * The biggest cities of a country, from OpenStreetMap (Overpass API), for picking a city without
+ * typing. Countries with few cities also get their bigger towns. Cached for a month: city lists
+ * hardly change, and the free service asks for fair use.
+ */
+export async function biggestCities(country: string) {
+  const ask = async (places: string) => {
+    const query = `[out:json][timeout:40];area["ISO3166-1"="${country}"][admin_level=2]->.a;(${places});out body;`;
+    const result = await getJson<{ elements?: OverpassNode[] }>(`${OVERPASS}?data=${encodeURIComponent(query)}`, 30 * 24 * 60 * 60, { timeoutMs: 45_000 });
+    return result?.elements ?? [];
+  };
+  try {
+    let elements = await ask('node["place"="city"](area.a);');
+    if (elements.length < 15) elements = [...elements, ...await ask('node["place"="town"]["population"](area.a);')];
+    return citiesFromOverpass(elements, country);
+  } catch {
+    throw new ApiError(502, 'The list of cities is unavailable right now. Search for a city instead.');
+  }
+}

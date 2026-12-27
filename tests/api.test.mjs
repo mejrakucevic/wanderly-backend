@@ -290,7 +290,7 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       assert.match(await page.text(), /swagger-ui/);
       const { openApiDocument } = await import('../dist/docs/openapi.js');
       const operations = Object.values(openApiDocument.paths).flatMap((item) => Object.keys(item).filter((key) => key !== 'parameters'));
-      assert.equal(operations.length, 83); // 82 API routes + /health
+      assert.equal(operations.length, 84); // 83 API routes + /health
       const tripBody = openApiDocument.paths['/api/trips'].post.requestBody.content['application/json'].schema;
       assert.deepEqual(tripBody.required.sort(), ['destination', 'end_date', 'start_date', 'title']);
       assert.equal(tripBody.additionalProperties, false);
@@ -551,6 +551,32 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       assert.match(searches[0], /^https:\/\/photon\.komoot\.io\/api\/\?q=sara/);
       assert.doesNotMatch(searches[0], /alice|valid-/); // nothing about the user leaves the server
       assert.equal((await request('/api/places/search?q=s')).status, 400);
+
+      // The biggest cities of a country, without typing: biggest first, towns only for small countries.
+      const asked = [];
+      setExternalFetch(async (url) => {
+        asked.push(decodeURIComponent(String(url)));
+        const towns = String(url).includes('town');
+        return new Response(JSON.stringify({ elements: towns ? [
+          { type: 'node', id: 30, lat: 43.3, lon: 17.8, tags: { name: 'Mostar', population: '105 797' } },
+        ] : [
+          { type: 'node', id: 10, lat: 43.86, lon: 18.41, tags: { name: 'Sarajevo', population: '275,524' } },
+          { type: 'node', id: 20, lat: 44.77, lon: 17.19, tags: { name: 'Banja Luka', 'name:en': 'Banja Luka', population: '185042' } },
+          { type: 'node', id: 10, lat: 43.86, lon: 18.41, tags: { name: 'Sarajevo' } },
+          { type: 'node', id: 40, lat: 44.5, lon: 18.6, tags: { name: 'Tuzla' } },
+          { type: 'way', id: 50, tags: { name: 'Not a node' } },
+        ] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      });
+      const biggest = await request('/api/places/cities?country=BA');
+      assert.equal(biggest.status, 200);
+      assert.deepEqual(biggest.data.map((city) => [city.place_id, city.name, city.population]), [
+        ['N10', 'Sarajevo', 275524], ['N20', 'Banja Luka', 185042], ['N30', 'Mostar', 105797], ['N40', 'Tuzla', null],
+      ]);
+      assert.match(asked[0], /^https:\/\/overpass-api\.de\/api\/interpreter\?data=.*"ISO3166-1"="BA"/);
+      assert.equal(asked.length, 2, 'few cities: towns are asked too');
+      assert.doesNotMatch(asked.join(' '), /alice|valid-/);
+      assert.equal((await request('/api/places/cities?country=bosnia')).status, 400);
+      assert.equal((await request('/api/places/cities')).status, 400);
 
       const sarajevo = { ...found.data[0], status: 'visited', visited_at: '2026-05-01' };
       const added = await request('/api/cities', { method: 'POST', body: sarajevo });

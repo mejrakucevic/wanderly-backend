@@ -189,6 +189,13 @@ export const openApiDocument = {
         responses: { 200: ok('[{ place_id, name, country_code, region, latitude, longitude }]'), ...errors, 502: errorResponse('Place search unavailable') },
       },
     },
+    '/api/places/cities': {
+      get: {
+        tags: ['Cities'], summary: 'The biggest cities of a country (OpenStreetMap via Overpass), biggest first; cached for a month',
+        parameters: [{ name: 'country', in: 'query', required: true, schema: { type: 'string', pattern: '^[A-Z]{2}$' } }],
+        responses: { 200: ok('[{ place_id, name, country_code, region, latitude, longitude, population }] (at most 60)'), ...errors, 502: errorResponse('City list unavailable') },
+      },
+    },
     '/api/explore/featured': {
       get: { tags: ['Explore'], summary: 'Featured destinations with Wikipedia photo and description, and travel themes', responses: { 200: ok('{ themes, destinations }'), 401: errors[401] } },
     },

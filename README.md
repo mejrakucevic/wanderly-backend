@@ -93,6 +93,7 @@ Except for `/api/auth/register` and `/api/auth/login`, all `/api` endpoints requ
 | PATCH / DELETE | `/api/checklists/:id/items/:itemId` | Edit, tick (`{ checked }`) or delete an item; a viewer may tick only items assigned to them |
 | POST | `/api/checklists/:id/reset` | Untick everything |
 | GET | `/api/places/search?q=…&country=BA&lat=&lon=` | Search cities and towns (OpenStreetMap via Photon); only the search text and country are sent, results cached for a day |
+| GET | `/api/places/cities?country=BA` | The country's 60 biggest cities, biggest first (OpenStreetMap via Overpass; countries with under 15 cities also get their bigger towns): `{ place_id, name, country_code, region, latitude, longitude, population }`. Only the country code is sent; cached for a month |
 | GET | `/api/cities?country=BA` | My cities, A–Z |
 | POST | `/api/cities` | Add a city from the search: `{ place_id, name, country_code, region?, latitude, longitude, status, visited_at? }`; 409 if already listed |
 | PATCH / DELETE | `/api/cities/:id` | Change status or visit date (wishlist clears the date), or remove |
