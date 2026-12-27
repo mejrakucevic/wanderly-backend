@@ -312,6 +312,13 @@ export const openApiDocument = {
         responses: { 200: ok('[{ name, address, lat, lng, country_code, provider_id, kind }]'), ...errors, 429: errorResponse('Too many searches'), 503: errorResponse('Place search unavailable') },
       },
     },
+    '/api/updates': {
+      get: {
+        tags: ['Feed'], summary: 'What others did lately in my trips, newest first (14 days at most, 50 items): { kind, trip_id, trip_title, item_id, title, actor: { id, name }, created_at }; kind is entry, plan, expense, payback, member or capsule. Never my own changes, private entries or emails',
+        parameters: [{ name: 'since', in: 'query', description: 'Only after this time (ISO 8601)', schema: { type: 'string', format: 'date-time' } }],
+        responses: { 200: ok('Activity items'), ...errors },
+      },
+    },
     '/api/feed': {
       get: {
         tags: ['Feed'], summary: 'Posted public diary entries, newest first: { id, title, content, entry_date, place, posted_at, mine, author, photos }',

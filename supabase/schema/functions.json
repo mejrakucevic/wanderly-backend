@@ -181,5 +181,21 @@
     },
     "returns": "text",
     "nullable": true
+  },
+  {
+    "name": "recent_trip_activity",
+    "args": {
+      "p_since": "timestamp with time zone?"
+    },
+    "returns": {
+      "kind": "text",
+      "trip_id": "uuid",
+      "trip_title": "text",
+      "item_id": "uuid?",
+      "title": "text?",
+      "actor_id": "uuid",
+      "actor_name": "text",
+      "created_at": "timestamp with time zone"
+    }
   }
 ]

@@ -701,6 +701,7 @@ export type Database = {
       add_capsule_note: { Args: { p_trip_id: string; p_capsule_id: string; p_message: string; p_photo_path: string | null }; Returns: string };
       remove_capsule_note: { Args: { p_trip_id: string; p_capsule_id: string }; Returns: string | null };
       delete_trip_capsule: { Args: { p_trip_id: string; p_capsule_id: string }; Returns: string | null };
+      recent_trip_activity: { Args: { p_since: string | null }; Returns: { kind: string; trip_id: string; trip_title: string; item_id: string | null; title: string | null; actor_id: string; actor_name: string; created_at: string }[] };
     };
     Enums: { [_ in never]: never };
     CompositeTypes: { [_ in never]: never };
