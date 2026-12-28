@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { date, NOT_EMPTY_MESSAGE, notEmpty, place, title, uuid } from './common.validator.js';
+import { date, expectedVersion, NOT_EMPTY_MESSAGE, notEmpty, place, title, uuid } from './common.validator.js';
 
 // Trip plan items: stays, transport, activities, food and other bookings.
 const activityFields = {
@@ -16,6 +16,6 @@ const activityFields = {
   place: place.nullable().optional(),
 };
 export const createActivity = z.strictObject({ trip_id: uuid, ...activityFields });
-export const updateActivity = z.strictObject(activityFields).partial().refine(notEmpty, NOT_EMPTY_MESSAGE);
+export const updateActivity = z.strictObject(activityFields).partial().extend(expectedVersion).refine(notEmpty, NOT_EMPTY_MESSAGE);
 export type CreateActivity = z.infer<typeof createActivity>;
 export type UpdateActivity = z.infer<typeof updateActivity>;

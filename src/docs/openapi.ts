@@ -312,6 +312,12 @@ export const openApiDocument = {
         responses: { 200: ok('[{ name, address, lat, lng, country_code, provider_id, kind }]'), ...errors, 429: errorResponse('Too many searches'), 503: errorResponse('Place search unavailable') },
       },
     },
+    '/api/storage/cleanup': {
+      post: {
+        tags: ['Diary'], summary: 'Removes my photos of deleted trips, diary entries and time capsules (only files in my own folders): { removed }. The app calls it when it opens',
+        responses: { 200: ok('{ removed: number }'), ...errors },
+      },
+    },
     '/api/updates': {
       get: {
         tags: ['Feed'], summary: 'What others did lately in my trips, newest first (14 days at most, 50 items): { kind, trip_id, trip_title, item_id, title, actor: { id, name }, created_at }; kind is entry, plan, expense, payback, member or capsule. Never my own changes, private entries or emails',

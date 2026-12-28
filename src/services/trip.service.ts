@@ -2,10 +2,12 @@ import type { Db } from '../types/api.js';
 import { ApiError } from '../utils/api-error.js';
 import { checkTripPhotoPath } from '../utils/photo-path.js';
 import { throwIfDbError } from '../utils/database-error.js';
+import { newVersion, notUpdated } from '../utils/version.js';
 import type { Page } from '../validators/common.validator.js';
 import type { CreateTrip, UpdateTrip } from '../validators/trip.validator.js';
 import { memberships, requireTripRole, withRole } from './access.service.js';
 import { planTripRepricing } from './expense.service.js';
+import { removeMyDeletedFiles } from './storage-cleanup.service.js';
 
 const NOT_FOUND = 'Trip not found.';
 
@@ -53,7 +55,7 @@ export async function createTrip(db: Db, userId: string, input: CreateTrip) {
 }
 
 /** Only the owner changes the trip itself. */
-export async function updateTrip(db: Db, userId: string, id: string, input: UpdateTrip) {
+export async function updateTrip(db: Db, userId: string, id: string, { expected_updated_at: expected, ...input }: UpdateTrip) {
   const { trip } = await requireTripRole(db, userId, id, 'owner', NOT_FOUND);
   const start = input.start_date ?? trip.start_date;
   const end = input.end_date ?? trip.end_date;
@@ -66,9 +68,11 @@ export async function updateTrip(db: Db, userId: string, id: string, input: Upda
   const repriced = input.currency !== undefined && input.currency !== oldCurrency
     ? await planTripRepricing(db, userId, { ...trip, currency: input.currency }, oldCurrency)
     : [];
-  const { data, error } = await db.from('trips').update(input).eq('id', id).eq('user_id', userId).select().maybeSingle();
+  let query = db.from('trips').update({ ...input, ...newVersion() }).eq('id', id).eq('user_id', userId);
+  if (expected) query = query.eq('updated_at', expected);
+  const { data, error } = await query.select().maybeSingle();
   throwIfDbError(error);
-  if (!data) throw new ApiError(404, NOT_FOUND);
+  if (!data) throw notUpdated(expected, NOT_FOUND);
   for (const { id: expenseId, priced } of repriced) {
     const update = await db.from('expenses').update(priced).eq('id', expenseId);
     throwIfDbError(update.error);
@@ -82,4 +86,6 @@ export async function deleteTrip(db: Db, userId: string, id: string) {
   const { data, error } = await db.from('trips').delete().eq('id', id).eq('user_id', userId).select('id').maybeSingle();
   throwIfDbError(error);
   if (!data) throw new ApiError(404, NOT_FOUND);
+  // The trip's files are now listed for removal: mine go now, other people's when they next open the app.
+  await removeMyDeletedFiles(db);
 }

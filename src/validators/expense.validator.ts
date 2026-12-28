@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { currencyCode, date, NOT_EMPTY_MESSAGE, notEmpty, title, uuid } from './common.validator.js';
+import { currencyCode, date, expectedVersion, NOT_EMPTY_MESSAGE, notEmpty, title, uuid } from './common.validator.js';
 
 const currency = currencyCode;
 const amount = z.number().finite().positive('The amount must be more than 0.').max(10_000_000, 'An amount can be at most 10,000,000.');
@@ -35,7 +35,7 @@ const expenseFields = {
 };
 export const createExpense = z.strictObject({ trip_id: uuid, ...expenseFields });
 // The trip can't change after creation; move an expense by deleting and re-adding it.
-export const updateExpense = z.strictObject(expenseFields).partial().refine(notEmpty, NOT_EMPTY_MESSAGE);
+export const updateExpense = z.strictObject(expenseFields).partial().extend(expectedVersion).refine(notEmpty, NOT_EMPTY_MESSAGE);
 
 // "Ana paid Marko back": from defaults to you.
 export const createSettlement = z.strictObject({

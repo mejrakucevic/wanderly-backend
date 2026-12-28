@@ -51,6 +51,8 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
     exchange_rates: [],
   };
   const removedFiles = [];
+  /** Files waiting for removal, as public.storage_trash would list them (20261229_photo_cleanup.sql). */
+  const trash = [];
   let nextId = 100;
   /** Minimal PostgREST or() filter: "a.eq.x,b.in.(y,z),and(c.eq.w,...)". */
   function orFilter(expression) {
@@ -92,7 +94,7 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
           download: async () => ({ data: new Blob([Uint8Array.from([0xff, 0xd8, 0xff])], { type: 'image/jpeg' }), error: null }),
           createSignedUrl: async (path) => ({ data: { signedUrl: `https://signed.example/${path}` }, error: null }),
           createSignedUrls: async (paths) => ({ data: paths.map((path) => ({ path, signedUrl: `https://signed.example/${path}` })), error: null }),
-          remove: async (paths) => { removedFiles.push(...paths); return { data: [], error: null }; },
+          remove: async (paths) => { removedFiles.push(...paths); return { data: paths.map((name) => ({ name })), error: null }; },
         }),
       },
       auth: {
@@ -179,6 +181,11 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
             .map((e) => ({ id: e.id, title: e.title, content: e.content ?? '', entry_date: e.entry_date, place: e.place ?? null, posted_at: e.posted_at, mine: e.user_id === me,
               author_id: e.user_id, author_full_name: profileOf(e.user_id).full_name ?? null, author_username: profileOf(e.user_id).username ?? null, author_avatar_path: profileOf(e.user_id).avatar_path ?? null }));
           return { data: rows, error: null };
+        }
+        if (name === 'claim_storage_trash') {
+          const mine = trash.filter((item) => item.user_id === me).map((item) => item.path);
+          trash.splice(0, trash.length, ...trash.filter((item) => item.user_id !== me));
+          return { data: mine, error: null };
         }
         if (name === 'recent_trip_activity') {
           lastActivityArgs = args;
@@ -297,7 +304,7 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       assert.match(await page.text(), /swagger-ui/);
       const { openApiDocument } = await import('../dist/docs/openapi.js');
       const operations = Object.values(openApiDocument.paths).flatMap((item) => Object.keys(item).filter((key) => key !== 'parameters'));
-      assert.equal(operations.length, 85); // 84 API routes + /health
+      assert.equal(operations.length, 86); // 85 API routes + /health
       const tripBody = openApiDocument.paths['/api/trips'].post.requestBody.content['application/json'].schema;
       assert.deepEqual(tripBody.required.sort(), ['destination', 'end_date', 'start_date', 'title']);
       assert.equal(tripBody.additionalProperties, false);
@@ -1273,6 +1280,35 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       assert.equal(statuses[10], 429);
       const other = await request('/api/auth/login', { token: null, method: 'POST', body: { email: 'alice@example.com', password: 'correct-password' } });
       assert.equal(other.status, 200, 'another account is not locked out');
+    });
+    await t.test('an edit based on an old version is refused instead of overwriting', async () => {
+      const trip = (await request('/api/trips', { method: 'POST', body: { title: 'Tabs', destination: 'Rome', start_date: '2027-09-01', end_date: '2027-09-05' } })).data;
+      const opened = trip.updated_at ?? '2027-01-01T00:00:00.000Z';
+      tables.trips.find((row) => row.id === trip.id).updated_at = opened;
+      const first = await request(`/api/trips/${trip.id}`, { method: 'PATCH', body: { title: 'Tab one', expected_updated_at: opened } });
+      assert.equal(first.status, 200);
+      assert.notEqual(first.data.updated_at, opened, 'every edit makes a new version');
+      const second = await request(`/api/trips/${trip.id}`, { method: 'PATCH', body: { title: 'Tab two', expected_updated_at: opened } });
+      assert.equal(second.status, 409);
+      assert.match(second.data.error, /changed somewhere else/);
+      assert.equal(tables.trips.find((row) => row.id === trip.id).title, 'Tab one', 'the first change is kept');
+      assert.equal((await request(`/api/trips/${trip.id}`, { method: 'PATCH', body: { title: 'Fresh', expected_updated_at: first.data.updated_at } })).status, 200);
+      assert.equal((await request(`/api/trips/${trip.id}`, { method: 'PATCH', body: { expected_updated_at: opened } })).status, 400, 'a version alone is no change');
+      assert.equal((await request(`/api/trips/${trip.id}`, { method: 'PATCH', body: { title: 'Old app' } })).status, 200, 'apps that send no version still work');
+    });
+    await t.test('photos of deleted trips are removed with the owner’s own token', async () => {
+      const trip = (await request('/api/trips', { method: 'POST', body: { title: 'Gone', destination: 'Rome', start_date: '2027-09-01', end_date: '2027-09-05' } })).data;
+      // What the database trigger lists when the trip is deleted: Alice's cover and Bob's photo.
+      const removeTrip = request(`/api/trips/${trip.id}`, { method: 'DELETE' });
+      trash.push({ path: `${trip.id}/${alice}/cover.jpg`, user_id: alice }, { path: `${trip.id}/${bob}/day.jpg`, user_id: bob });
+      assert.equal((await removeTrip).status, 204);
+      assert.ok(removedFiles.includes(`${trip.id}/${alice}/cover.jpg`), 'the owner’s file goes right away');
+      assert.equal(removedFiles.includes(`${trip.id}/${bob}/day.jpg`), false, 'never someone else’s file with my token');
+      const later = await request('/api/storage/cleanup', { token: 'valid-bob', method: 'POST' });
+      assert.deepEqual(later.data, { removed: 1 });
+      assert.ok(removedFiles.includes(`${trip.id}/${bob}/day.jpg`), 'Bob’s file goes when Bob opens the app');
+      assert.deepEqual((await request('/api/storage/cleanup', { method: 'POST' })).data, { removed: 0 });
+      assert.equal((await request('/api/storage/cleanup', { token: null, method: 'POST' })).status, 401);
     });
     await t.test('public pages allow 60 requests a minute per IP', async () => {
       const statuses = [];

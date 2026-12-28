@@ -197,5 +197,12 @@
       "actor_name": "text",
       "created_at": "timestamp with time zone"
     }
+  },
+  {
+    "name": "claim_storage_trash",
+    "args": {
+      "p_limit": "integer?"
+    },
+    "returns": "text[]"
   }
 ]

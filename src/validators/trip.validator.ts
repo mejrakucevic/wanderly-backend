@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { currencyCode, date, NOT_EMPTY_MESSAGE, notEmpty, title } from './common.validator.js';
+import { currencyCode, date, expectedVersion, NOT_EMPTY_MESSAGE, notEmpty, title } from './common.validator.js';
 
 export const createTrip = z.strictObject({
   title,
@@ -11,6 +11,6 @@ export const createTrip = z.strictObject({
   budget: z.number().finite().nonnegative().max(100_000_000, 'A budget can be at most 100,000,000.').optional(),
   currency: currencyCode.optional(),
 });
-export const updateTrip = createTrip.partial().refine(notEmpty, NOT_EMPTY_MESSAGE);
+export const updateTrip = createTrip.partial().extend(expectedVersion).refine(notEmpty, NOT_EMPTY_MESSAGE);
 export type CreateTrip = z.infer<typeof createTrip>;
 export type UpdateTrip = z.infer<typeof updateTrip>;

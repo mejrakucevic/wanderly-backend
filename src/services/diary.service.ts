@@ -1,10 +1,12 @@
 import type { Db } from '../types/api.js';
 import { ApiError } from '../utils/api-error.js';
 import { throwIfDbError } from '../utils/database-error.js';
+import { newVersion, notUpdated } from '../utils/version.js';
 import type { Page } from '../validators/common.validator.js';
 import type { CreateDiary, UpdateDiary } from '../validators/diary.validator.js';
 import { accessibleTripIds, getTripAccess, requireTripRole } from './access.service.js';
 import { requireOwnedLocation } from './ownership.service.js';
+import { removeMyDeletedFiles } from './storage-cleanup.service.js';
 
 const NOT_FOUND = 'Diary entry not found.';
 const FEED_NEEDS_PUBLIC = 'Only public entries can be posted to the feed. Set "Who can read it" to Public.';
@@ -65,7 +67,7 @@ export async function createEntry(db: Db, userId: string, input: CreateDiary) {
   return data;
 }
 
-export async function updateEntry(db: Db, userId: string, id: string, input: UpdateDiary) {
+export async function updateEntry(db: Db, userId: string, id: string, { expected_updated_at: expected, ...input }: UpdateDiary) {
   if (input.trip_id) {
     await requireTripRole(db, userId, input.trip_id, 'viewer', LINKED_TRIP_NOT_FOUND);
     // Photos are stored in the trip's folder, which only that trip's people can open: moving the
@@ -88,9 +90,15 @@ export async function updateEntry(db: Db, userId: string, id: string, input: Upd
     if (!current.data) throw new ApiError(404, NOT_FOUND);
     feed = feedChange(input, current.data);
   }
-  const { data, error } = await db.from('diary_entries').update({ ...fields, ...feed }).eq('id', id).eq('user_id', userId).select().maybeSingle();
+  let query = db.from('diary_entries').update({ ...fields, ...feed, ...newVersion() }).eq('id', id).eq('user_id', userId);
+  if (expected) query = query.eq('updated_at', expected);
+  const { data, error } = await query.select().maybeSingle();
   throwIfDbError(error);
-  if (!data) throw new ApiError(404, NOT_FOUND);
+  if (!data) {
+    // Nothing changed: either the entry is gone (404) or someone saved a newer version first (409).
+    const still = expected ? await db.from('diary_entries').select('id').eq('id', id).eq('user_id', userId).maybeSingle() : null;
+    throw notUpdated(still?.data ? expected : undefined, NOT_FOUND);
+  }
   return data;
 }
 
@@ -98,4 +106,5 @@ export async function deleteEntry(db: Db, userId: string, id: string) {
   const { data, error } = await db.from('diary_entries').delete().eq('id', id).eq('user_id', userId).select('id').maybeSingle();
   throwIfDbError(error);
   if (!data) throw new ApiError(404, NOT_FOUND);
+  await removeMyDeletedFiles(db); // the entry's photos (only the author adds them)
 }

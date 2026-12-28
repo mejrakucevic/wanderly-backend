@@ -104,6 +104,7 @@ Except for `/api/auth/register` and `/api/auth/login`, all `/api` endpoints requ
 | GET | `/api/explore/cover?destination=Lisbon,%20Portugal` | A photo for a trip without its own cover: the destination city on Wikipedia ("City, Country" first, must have coordinates), else its country's capital; flags, coats of arms and maps are skipped; 1280 px thumbnail; `{ image: null }` when none. Nothing is stored |
 | GET | `/api/feed?limit=20&before=<posted_at>&author=<user id>` | Posted public diary entries, newest first: `{ id, title, content, entry_date, place, posted_at, mine, author: { id, name, username, avatar_url }, photos: [{ id, url }] }`; never emails, trips or other entries. Post with `in_feed: true` on a public diary entry (400 otherwise); `in_feed: false`, or making it less than public, takes it off |
 | GET | `/api/updates?since=<ISO time>` | What others did lately in my trips, newest first, for notifications: `{ kind, trip_id, trip_title, item_id, title, actor: { id, name }, created_at }`; `kind` is `entry`, `plan`, `expense`, `payback`, `member` or `capsule`. Never my own changes, private entries or emails; 14 days and 50 items at most (`recent_trip_activity()`) |
+| POST | `/api/storage/cleanup` | Removes my photos of deleted trips, diary entries and time capsules: `{ removed }`. Only files in my own folders (my token); the app calls it when it opens. Deleting a trip or entry also does it right away for the person deleting (`claim_storage_trash()`) |
 | GET | `/api/people?q=` | People who have posted, by name or username (2+ characters, leading "@" ignored, plain text); at most 20; 60 searches a minute |
 | GET | `/api/people/:id` | `{ id, name, username, avatar_url, bio, posts }`; 404 "This person has no public posts." unless they posted (or it is you) |
 | GET / POST | `/api/diary-entries/:id/photos` | Photos of an entry with one-hour links; the author registers a photo uploaded to `trip-photos/<trip id>/<own id>/<file>` (at most 10) |
@@ -127,6 +128,8 @@ Except for `/api/auth/register` and `/api/auth/login`, all `/api` endpoints requ
 | POST | `/api/invites/:token/accept` | Join the trip; someone already in it keeps their role |
 
 Trip creation requires title, destination, start_date, and end_date (`YYYY-MM-DD`). Optional fields: description, cover_image_path, budget, currency. Diary creation requires title and trip_id; optional fields: location_id, content, entry_date. Profile fields: username, full_name, avatar_path, bio. Payloads cannot supply ownership, IDs, or timestamps. Pagination accepts 1–100 rows and a nonnegative offset. Unknown fields, invalid IDs/dates, negative budgets, and reversed date ranges are rejected.
+
+**Editing from two places.** `PATCH` on trips, plan items, expenses and diary entries accepts `expected_updated_at`: the `updated_at` the form was opened with. If the record changed since (another tab, another person), the edit is refused with `409` instead of overwriting that change; every edit sets a new `updated_at`. Without the field an edit works as before. Changing trip dates so plan items fall outside them is refused with `409` too.
 
 ## Sharing trips
 
@@ -221,6 +224,7 @@ New schema changes live in `supabase/migrations/` and are applied by hand in the
 | `20261216_time_capsules.sql` | Time capsules: `trip_capsules`, `capsule_notes` (no direct access), the functions that read and change them, and Storage rules that hide sealed photos from everyone. Needs `20261204`, `20261210`. |
 | `20261217_trip_activity.sql` | `recent_trip_activity(since)` for notifications: what others did lately in your trips (diary entries shared with the trip, plan items, expenses and paybacks, people joining, time capsules), with their profile name; never your own changes, private entries or emails; 14 days and 50 items at most. Needs `20261204`, `20261211`, `20261212`, `20261216`. |
 | `20261228_data_checks.sql` | Safety rules against contradictory data: a trip can't end before it starts, budget 0–100,000,000, trip/plan/diary/expense titles not blank, currency three capital letters. Added `NOT VALID`, so old rows can't make it fail; the file ends with a query that lists old rows breaking a rule. |
+| `20261229_photo_cleanup.sql` | Photos of deleted trips, diary entries and capsules are removed from Storage: triggers list the files in `storage_trash` for the person whose folder they are in, and `claim_storage_trash()` hands each person their own list for the API to remove with their token. Also lists files already left behind (older than a day). Needs `20261210`, `20261216`. |
 
 `20261204_trip_members.sql` changes the following:
 

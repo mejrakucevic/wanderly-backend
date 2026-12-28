@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { date, NOT_EMPTY_MESSAGE, notEmpty, place, title, uuid } from './common.validator.js';
+import { date, expectedVersion, NOT_EMPTY_MESSAGE, notEmpty, place, title, uuid } from './common.validator.js';
 
 export const createDiary = z.strictObject({
   trip_id: uuid,
@@ -13,6 +13,6 @@ export const createDiary = z.strictObject({
   // Post to the Wanderly feed (needs visibility public), or take it off with false.
   in_feed: z.boolean().optional(),
 });
-export const updateDiary = createDiary.partial().refine(notEmpty, NOT_EMPTY_MESSAGE);
+export const updateDiary = createDiary.partial().extend(expectedVersion).refine(notEmpty, NOT_EMPTY_MESSAGE);
 export type CreateDiary = z.infer<typeof createDiary>;
 export type UpdateDiary = z.infer<typeof updateDiary>;

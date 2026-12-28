@@ -2,6 +2,7 @@ import type { Database } from '../types/database.js';
 import type { Db } from '../types/api.js';
 import { ApiError } from '../utils/api-error.js';
 import { throwIfDbError } from '../utils/database-error.js';
+import { newVersion, notUpdated } from '../utils/version.js';
 import { allocate, currencyDigits, fromMinor, toMinor } from '../utils/money.js';
 import type { Page } from '../validators/common.validator.js';
 import type { CreateExpense, Split, UpdateExpense } from '../validators/expense.validator.js';
@@ -135,7 +136,7 @@ export async function createExpense(db: Db, userId: string, input: CreateExpense
   return data;
 }
 
-export async function updateExpense(db: Db, userId: string, id: string, input: UpdateExpense) {
+export async function updateExpense(db: Db, userId: string, id: string, { expected_updated_at: expected, ...input }: UpdateExpense) {
   const { record: existing, trip } = await requireTripRecord(db, await findExpense(db, id), userId, 'editor', NOT_FOUND);
   if (existing.is_settlement) throw new ApiError(400, 'A payment between people can’t be edited; delete it and record it again.');
   const { split, paid_by, exchange_rate, currency, amount, expense_date, ...plain } = input;
@@ -155,10 +156,12 @@ export async function updateExpense(db: Db, userId: string, id: string, input: U
       manualRate: exchange_rate ?? (existing.fx_source === 'manual' && currency === undefined ? Number(existing.fx_rate) : undefined),
     });
   }
-  const { data, error } = await db.from('expenses').update({ ...plain, ...(expense_date ? { expense_date } : {}), ...priced })
-    .eq('id', id).eq('trip_id', existing.trip_id).select().maybeSingle();
+  let query = db.from('expenses').update({ ...plain, ...(expense_date ? { expense_date } : {}), ...priced, ...newVersion() })
+    .eq('id', id).eq('trip_id', existing.trip_id);
+  if (expected) query = query.eq('updated_at', expected);
+  const { data, error } = await query.select().maybeSingle();
   throwIfDbError(error);
-  if (!data) throw new ApiError(404, NOT_FOUND);
+  if (!data) throw notUpdated(expected, NOT_FOUND);
   return data;
 }
 

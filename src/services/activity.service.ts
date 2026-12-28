@@ -1,6 +1,7 @@
 import type { Db } from '../types/api.js';
 import { ApiError } from '../utils/api-error.js';
 import { throwIfDbError } from '../utils/database-error.js';
+import { newVersion, notUpdated } from '../utils/version.js';
 import type { CreateActivity, UpdateActivity } from '../validators/activity.validator.js';
 import type { Page } from '../validators/common.validator.js';
 import { accessibleTripIds, requireTripRecord, requireTripRole } from './access.service.js';
@@ -48,16 +49,18 @@ export async function createActivity(db: Db, userId: string, input: CreateActivi
   return data;
 }
 
-export async function updateActivity(db: Db, userId: string, id: string, input: UpdateActivity) {
+export async function updateActivity(db: Db, userId: string, id: string, { expected_updated_at: expected, ...input }: UpdateActivity) {
   const { record: existing, trip } = await requireTripRecord(db, await findActivity(db, id), userId, 'editor', NOT_FOUND);
   if (input.activity_date !== undefined || input.end_date !== undefined) {
     const end = input.end_date !== undefined ? input.end_date : existing.end_date;
     checkWithinTrip(trip, input.activity_date ?? existing.activity_date, end);
   }
   if (input.location_id) await requireOwnedLocation(db, userId, input.location_id);
-  const { data, error } = await db.from('trip_activities').update(input).eq('id', id).eq('trip_id', existing.trip_id).select().maybeSingle();
+  let query = db.from('trip_activities').update({ ...input, ...newVersion() }).eq('id', id).eq('trip_id', existing.trip_id);
+  if (expected) query = query.eq('updated_at', expected);
+  const { data, error } = await query.select().maybeSingle();
   throwIfDbError(error);
-  if (!data) throw new ApiError(404, NOT_FOUND);
+  if (!data) throw notUpdated(expected, NOT_FOUND);
   return data;
 }
 

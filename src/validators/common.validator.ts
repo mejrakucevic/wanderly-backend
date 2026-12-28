@@ -15,7 +15,13 @@ export const pagination = z.object({
   offset: z.coerce.number().int().min(0).max(100000).default(0),
 });
 export const tripFilter = z.object({ trip_id: uuid.optional() });
-export const notEmpty = (value: object) => Object.keys(value).length > 0;
+/**
+ * Optional on every edit: the updated_at the form was opened with. When the record has changed
+ * since (another tab, another person), the edit is refused with 409 instead of silently
+ * overwriting their change.
+ */
+export const expectedVersion = { expected_updated_at: z.iso.datetime({ offset: true }).optional() };
+export const notEmpty = (value: object) => Object.keys(value).some((key) => key !== 'expected_updated_at');
 export const NOT_EMPTY_MESSAGE = 'Provide at least one field.';
 export type Page = z.infer<typeof pagination>;
 
