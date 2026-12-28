@@ -66,7 +66,19 @@ export async function createEntry(db: Db, userId: string, input: CreateDiary) {
 }
 
 export async function updateEntry(db: Db, userId: string, id: string, input: UpdateDiary) {
-  if (input.trip_id) await requireTripRole(db, userId, input.trip_id, 'viewer', LINKED_TRIP_NOT_FOUND);
+  if (input.trip_id) {
+    await requireTripRole(db, userId, input.trip_id, 'viewer', LINKED_TRIP_NOT_FOUND);
+    // Photos are stored in the trip's folder, which only that trip's people can open: moving the
+    // entry would leave them unreadable for the new trip and break adding more.
+    const current = await db.from('diary_entries').select('trip_id').eq('id', id).eq('user_id', userId).maybeSingle();
+    throwIfDbError(current.error);
+    if (!current.data) throw new ApiError(404, NOT_FOUND);
+    if (current.data.trip_id !== input.trip_id) {
+      const photos = await db.from('diary_photos').select('id').eq('entry_id', id).limit(1);
+      throwIfDbError(photos.error);
+      if (photos.data?.length) throw new ApiError(409, 'An entry with photos can’t move to another trip. Remove its photos first, or write a new entry there.');
+    }
+  }
   if (input.location_id) await requireOwnedLocation(db, userId, input.location_id);
   const { in_feed: _inFeed, ...fields } = input;
   let feed = {};

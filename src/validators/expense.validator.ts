@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { date, NOT_EMPTY_MESSAGE, notEmpty, title, uuid } from './common.validator.js';
+import { currencyCode, date, NOT_EMPTY_MESSAGE, notEmpty, title, uuid } from './common.validator.js';
 
-const currency = z.string().regex(/^[A-Z]{3}$/, 'Use a 3-letter ISO currency code, e.g. EUR or BAM.');
-const amount = z.number().finite().positive().max(10_000_000);
+const currency = currencyCode;
+const amount = z.number().finite().positive('The amount must be more than 0.').max(10_000_000, 'An amount can be at most 10,000,000.');
 const people = z.array(uuid).min(1).max(50);
 
 /**

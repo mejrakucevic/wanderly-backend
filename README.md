@@ -220,6 +220,7 @@ New schema changes live in `supabase/migrations/` and are applied by hand in the
 | `20261215_diary_photo_paths.sql` | Lets diary photos use trip folders (`<trip id>/<user id>/<file>`): replaces the hosted rule `diary_photos_check` (path must start with `<user id>/`), which made adding photos fail. Old paths stay valid. |
 | `20261216_time_capsules.sql` | Time capsules: `trip_capsules`, `capsule_notes` (no direct access), the functions that read and change them, and Storage rules that hide sealed photos from everyone. Needs `20261204`, `20261210`. |
 | `20261217_trip_activity.sql` | `recent_trip_activity(since)` for notifications: what others did lately in your trips (diary entries shared with the trip, plan items, expenses and paybacks, people joining, time capsules), with their profile name; never your own changes, private entries or emails; 14 days and 50 items at most. Needs `20261204`, `20261211`, `20261212`, `20261216`. |
+| `20261228_data_checks.sql` | Safety rules against contradictory data: a trip can't end before it starts, budget 0–100,000,000, trip/plan/diary/expense titles not blank, currency three capital letters. Added `NOT VALID`, so old rows can't make it fail; the file ends with a query that lists old rows breaking a rule. |
 
 `20261204_trip_members.sql` changes the following:
 

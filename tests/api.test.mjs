@@ -1223,6 +1223,57 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       assert.equal((await request(one, { method: 'DELETE' })).status, 204);
       assert.equal((await request(one, { method: 'DELETE' })).status, 404);
     });
+    await t.test('user mistakes: impossible dates, unknown currencies, huge budgets', async () => {
+      const trip = { title: 'Oops', destination: 'Rome', start_date: '2027-05-01', end_date: '2027-05-03' };
+      const post = (body) => request('/api/trips', { method: 'POST', body: { ...trip, ...body } });
+      assert.equal((await post({ start_date: '2027-02-30' })).status, 400, 'no 30 February');
+      assert.equal((await post({ start_date: '0202-05-01' })).status, 400, 'a mistyped year');
+      assert.equal((await post({ end_date: '20270-05-01' })).status, 400);
+      assert.equal((await post({ currency: 'XYZ' })).status, 400, 'three letters that are no currency');
+      assert.equal((await post({ currency: 'eur' })).status, 400);
+      assert.equal((await post({ budget: 1e12 })).status, 400);
+      assert.equal((await post({ budget: -5 })).status, 400);
+      assert.equal((await post({ title: '   ' })).status, 400, 'whitespace is no name');
+      const ok = await post({ currency: 'BAM', start_date: '2027-05-01', end_date: '2027-05-01', title: '🏖️ Day trip' });
+      assert.equal(ok.status, 201, 'a one-day trip, an emoji and BAM are fine');
+      const expense = await request('/api/expenses', { method: 'POST', body: { trip_id: ok.data.id, title: 'Tea', amount: 0, category: 'food', expense_date: '2027-05-01' } });
+      assert.equal(expense.status, 400);
+      assert.match(expense.data.details[0].message, /more than 0/);
+    });
+    await t.test('shortening a trip can’t strand its plan items', async () => {
+      const trip = (await request('/api/trips', { method: 'POST', body: { title: 'Plan', destination: 'Oslo', start_date: '2027-07-01', end_date: '2027-07-10' } })).data;
+      const item = await request('/api/activities', { method: 'POST', body: { trip_id: trip.id, category: 'stay', title: 'Hotel', activity_date: '2027-07-08', end_date: '2027-07-10' } });
+      assert.equal(item.status, 201);
+      const patch = (body) => request(`/api/trips/${trip.id}`, { method: 'PATCH', body });
+      const shorter = await patch({ end_date: '2027-07-09' });
+      assert.equal(shorter.status, 409);
+      assert.match(shorter.data.error, /1 plan item falls outside/);
+      assert.equal((await patch({ start_date: '2027-07-09' })).status, 409);
+      assert.equal((await patch({ start_date: '2027-07-02', end_date: '2027-07-12' })).status, 200, 'still covers the hotel');
+      assert.equal((await patch({ end_date: '2027-06-01' })).status, 400, 'end before start');
+      assert.equal((await patch({ title: 'Plan B' })).status, 200, 'other changes don’t care');
+    });
+    await t.test('an entry with photos can’t move to another trip', async () => {
+      const make = (title) => request('/api/trips', { method: 'POST', body: { title, destination: 'Bled', start_date: '2027-08-01', end_date: '2027-08-03' } });
+      const first = (await make('First')).data;
+      const second = (await make('Second')).data;
+      const entry = (await request('/api/diary-entries', { method: 'POST', body: { trip_id: first.id, title: 'Lake' } })).data;
+      assert.equal((await request(`/api/diary-entries/${entry.id}`, { method: 'PATCH', body: { trip_id: second.id } })).status, 200, 'no photos: it moves');
+      tables.diary_photos.push({ id: 'photo-move', entry_id: entry.id, user_id: alice, storage_path: `${second.id}/${alice}/a.jpg`, sort_order: 0 });
+      const moved = await request(`/api/diary-entries/${entry.id}`, { method: 'PATCH', body: { trip_id: first.id } });
+      assert.equal(moved.status, 409);
+      assert.equal((await request(`/api/diary-entries/${entry.id}`, { method: 'PATCH', body: { trip_id: second.id, title: 'Same trip' } })).status, 200);
+    });
+    await t.test('password guessing is slowed down per email', async () => {
+      const statuses = [];
+      for (let i = 0; i < 11; i++) {
+        statuses.push((await request('/api/auth/login', { token: null, method: 'POST', body: { email: 'Guess@Example.com', password: `wrong-${i}` } })).status);
+      }
+      assert.ok(statuses.slice(0, 10).every((status) => status === 401));
+      assert.equal(statuses[10], 429);
+      const other = await request('/api/auth/login', { token: null, method: 'POST', body: { email: 'alice@example.com', password: 'correct-password' } });
+      assert.equal(other.status, 200, 'another account is not locked out');
+    });
     await t.test('public pages allow 60 requests a minute per IP', async () => {
       const statuses = [];
       for (let i = 0; i < 61; i++) statuses.push((await fetch(`${base}/api/public/trips/${'x'.repeat(43)}`)).status);

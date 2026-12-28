@@ -184,13 +184,15 @@ export async function createSettlementExpense(db: Db, trip: TripInfo, enteredBy:
 }
 
 /**
- * When the trip currency changes, every expense is converted again into the new currency.
- * Old rows without a currency were in the old trip currency. Splits stay the same; rates typed in
- * by hand no longer fit and are looked up instead.
+ * When the trip currency changes, every expense is converted again into the new currency: this
+ * works out the new prices (`trip` already has the new currency) without saving anything, so the
+ * caller can stop before any change when a rate is missing. Old rows without a currency were in the
+ * old trip currency. Splits stay the same; rates typed in by hand no longer fit and are looked up.
  */
-export async function repriceTripExpenses(db: Db, userId: string, trip: TripInfo, oldCurrency: string) {
+export async function planTripRepricing(db: Db, userId: string, trip: TripInfo, oldCurrency: string) {
   const { data, error } = await db.from('expenses').select('*').eq('trip_id', trip.id);
   throwIfDbError(error);
+  const plan: { id: string; priced: Awaited<ReturnType<typeof price>> }[] = [];
   for (const expense of data ?? []) {
     const priced = await price(db, userId, trip, {
       amount: Number(expense.amount),
@@ -199,7 +201,7 @@ export async function repriceTripExpenses(db: Db, userId: string, trip: TripInfo
       paidBy: expense.paid_by ?? expense.user_id,
       split: existingSplit(expense, false),
     });
-    const update = await db.from('expenses').update(priced).eq('id', expense.id);
-    throwIfDbError(update.error);
+    plan.push({ id: expense.id, priced });
   }
+  return plan;
 }
