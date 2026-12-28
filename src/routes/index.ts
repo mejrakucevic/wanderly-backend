@@ -17,6 +17,7 @@ import * as checklist from '../controllers/checklist.controller.js';
 import countryRoutes from './country.routes.js';
 import diaryRoutes from './diary.routes.js';
 import expenseRoutes from './expense.routes.js';
+import * as updates from '../controllers/updates.controller.js';
 import inviteRoutes from './invite.routes.js';
 import profileRoutes from './profile.routes.js';
 import tripRoutes from './trip.routes.js';
@@ -65,6 +66,7 @@ export function apiRoutes(createDb: CreateDb) {
     message: 'Too many searches. Wait a moment and try again.',
   });
   router.get('/feed', social.feed);
+  router.get('/updates', updates.recent);
   router.get('/people', searchLimit, social.search);
   router.get('/people/:id', social.person);
   return router;

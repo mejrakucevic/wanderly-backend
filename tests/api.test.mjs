@@ -4,6 +4,9 @@ import { once } from 'node:events';
 import { createHash } from 'node:crypto';
 import { createApp } from '../dist/app.js';
 import { clearExternalCache, setExternalFetch } from '../dist/utils/external-fetch.js';
+
+/** The last arguments the API sent to recent_trip_activity. */
+let lastActivityArgs;
 import { resetOsmState } from '../dist/services/osm.service.js';
 import { configureAi } from '../dist/services/ai/provider.js';
 import { ApiError } from '../dist/utils/api-error.js';
@@ -177,6 +180,10 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
               author_id: e.user_id, author_full_name: profileOf(e.user_id).full_name ?? null, author_username: profileOf(e.user_id).username ?? null, author_avatar_path: profileOf(e.user_id).avatar_path ?? null }));
           return { data: rows, error: null };
         }
+        if (name === 'recent_trip_activity') {
+          lastActivityArgs = args;
+          return { data: [{ kind: 'entry', trip_id: 't1', trip_title: 'Rome', item_id: 'e1', title: 'Day one', actor_id: 'u2', actor_name: '@bob', created_at: '2026-12-17T10:00:00+00:00' }], error: null };
+        }
         if (name === 'feed_photos') {
           const ids = new Set(posted().map((e) => e.id));
           return { data: tables.diary_photos.filter((p) => args.p_entry_ids.includes(p.entry_id) && ids.has(p.entry_id)).map((p) => ({ id: p.id, entry_id: p.entry_id, storage_path: p.storage_path })), error: null };
@@ -290,7 +297,7 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       assert.match(await page.text(), /swagger-ui/);
       const { openApiDocument } = await import('../dist/docs/openapi.js');
       const operations = Object.values(openApiDocument.paths).flatMap((item) => Object.keys(item).filter((key) => key !== 'parameters'));
-      assert.equal(operations.length, 84); // 83 API routes + /health
+      assert.equal(operations.length, 85); // 84 API routes + /health
       const tripBody = openApiDocument.paths['/api/trips'].post.requestBody.content['application/json'].schema;
       assert.deepEqual(tripBody.required.sort(), ['destination', 'end_date', 'start_date', 'title']);
       assert.equal(tripBody.additionalProperties, false);
@@ -800,6 +807,14 @@ test('HTTP API validates authentication, ownership and input', async (t) => {
       assert.equal((await request(`/api/people/${bob}`, { token: 'valid-carol' })).data.error, 'This person has no public posts.');
       assert.equal((await request(`/api/people/${bob}`, { token: 'valid-bob' })).status, 200); // yourself
       assert.equal((await request('/api/feed', { token: null })).status, 401);
+
+      // Friends' activity for notifications: shaped for the app, "since" passed on, checked.
+      const activity = await request('/api/updates?since=2026-12-16T10:00:00Z');
+      assert.equal(activity.status, 200);
+      assert.deepEqual(activity.data, [{ kind: 'entry', trip_id: 't1', trip_title: 'Rome', item_id: 'e1', title: 'Day one', actor: { id: 'u2', name: '@bob' }, created_at: '2026-12-17T10:00:00+00:00' }]);
+      assert.deepEqual(lastActivityArgs, { p_since: '2026-12-16T10:00:00Z' });
+      assert.equal((await request('/api/updates?since=yesterday')).status, 400);
+      assert.equal((await request('/api/updates', { token: null })).status, 401);
     });
     await t.test('group spending: splits in whole cents, currencies, balances and paybacks', async () => {
       let ratesDown = false;
