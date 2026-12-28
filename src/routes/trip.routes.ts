@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import * as balance from '../controllers/balance.controller.js';
+import * as capsule from '../controllers/capsule.controller.js';
 import * as checklist from '../controllers/checklist.controller.js';
 import * as member from '../controllers/member.controller.js';
 import * as shareLink from '../controllers/share-link.controller.js';
@@ -34,5 +35,12 @@ router.delete('/:id/share-links/:linkId', shareLink.remove);
 // Packing and to-do lists.
 router.get('/:id/checklists', checklist.listForTrip);
 router.post('/:id/checklists', checklist.create);
+
+// Time capsules: messages sealed until a date.
+router.get('/:id/capsules', capsule.list);
+router.post('/:id/capsules', capsule.create);
+router.delete('/:id/capsules/:capsuleId', capsule.remove);
+router.post('/:id/capsules/:capsuleId/notes', capsule.addNote);
+router.delete('/:id/capsules/:capsuleId/notes', capsule.removeNote);
 
 export default router;

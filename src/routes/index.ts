@@ -55,6 +55,7 @@ export function apiRoutes(createDb: CreateDb) {
   });
   router.get('/places/search', placeLimit, city.searchPlaces);
   router.get('/places/lookup', placeLimit, city.lookup);
+  router.get('/places/cities', placeLimit, city.biggestCities);
   router.use('/explore', exploreRoutes);
   router.get('/currencies/rate', balance.rate);
 

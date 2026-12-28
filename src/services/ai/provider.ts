@@ -1,4 +1,4 @@
-import { ApiError as GeminiError, GoogleGenAI } from '@google/genai';
+import { ApiError as GeminiError, GoogleGenAI, ThinkingLevel } from '@google/genai';
 import { ApiError } from '../../utils/api-error.js';
 
 /**
@@ -18,6 +18,8 @@ export type JsonRequest = {
 export type AiProvider = (request: JsonRequest) => Promise<unknown>;
 
 let provider: AiProvider | null = null;
+/** How long one AI answer may take (the app waits 90 seconds). */
+const TIMEOUT_MS = 40_000;
 
 /** Sets the provider (null turns AI off). */
 export function configureAi(next: AiProvider | null) {
@@ -28,16 +30,31 @@ export function configureAi(next: AiProvider | null) {
 export function geminiProvider(apiKey: string, model: string): AiProvider {
   const ai = new GoogleGenAI({ apiKey });
   return async ({ system, turns, schema }) => {
+    const ask = () => ai.models.generateContent({
+      model,
+      contents: turns.map((turn) => ({ role: turn.role, parts: [{ text: turn.text }] })),
+      config: {
+        systemInstruction: system,
+        responseMimeType: 'application/json',
+        responseJsonSchema: schema,
+        // Little thinking keeps answers to seconds instead of minutes; travel ideas don't need more.
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        httpOptions: { timeout: TIMEOUT_MS },
+      },
+    });
     let response;
     try {
-      response = await ai.models.generateContent({
-        model,
-        contents: turns.map((turn) => ({ role: turn.role, parts: [{ text: turn.text }] })),
-        config: { systemInstruction: system, responseMimeType: 'application/json', responseJsonSchema: schema },
-      });
+      try {
+        response = await ask();
+      } catch (error) {
+        // "High demand" on the free tier is usually over in a moment: try once more.
+        if (!(error instanceof GeminiError) || (error.status !== 503 && error.status !== 500)) throw error;
+        response = await ask();
+      }
     } catch (error) {
       if (error instanceof GeminiError) {
         if (error.status === 429) throw new ApiError(429, 'The AI has reached its free limit for now. Please try again in a minute.');
+        if (error.status === 503) throw new ApiError(503, 'The AI is very busy right now. Please try again in a minute.');
         if (error.status === 400 || error.status === 401 || error.status === 403) throw new ApiError(503, 'The AI is not set up correctly on this server.');
       }
       throw new ApiError(502, 'The AI is not reachable right now. Please try again later.');

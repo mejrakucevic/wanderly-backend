@@ -27,6 +27,8 @@ function names() {
   for (let a = 65; a <= 90; a++) {
     for (let b = 65; b <= 90; b++) {
       const code = String.fromCharCode(a, b);
+      // Old codes share a name with today's one (FX is also "France"): keep only the current code.
+      if (Intl.getCanonicalLocales(`und-${code}`)[0] !== `und-${code}`) continue;
       const name = display.of(code);
       if (name && name !== code) byName.set(normalizeName(name), code);
     }

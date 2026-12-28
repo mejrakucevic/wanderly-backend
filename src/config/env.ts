@@ -8,7 +8,7 @@ const envSchema = z.object({
   CORS_ORIGINS: z.string().default('http://localhost:8081'),
   // Optional: without a key the AI features answer 503 and everything else works.
   GEMINI_API_KEY: z.string().min(1).optional(),
-  GEMINI_MODEL: z.string().regex(/^[a-z0-9.-]+$/).default('gemini-4-hydrogen'),
+  GEMINI_MODEL: z.string().regex(/^[a-z0-9.-]+$/).default('gemini-3.5-flash-lite'),
 });
 
 /** Reads and checks .env values. The server refuses to start with a wrong configuration. */

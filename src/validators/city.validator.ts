@@ -20,6 +20,8 @@ export const updateCity = z.strictObject({
   visited_at: date.nullable().optional(),
 }).refine(notEmpty, NOT_EMPTY_MESSAGE);
 export const cityFilter = z.object({ country: countryCode.optional() });
+/** GET /api/places/cities?country=FR */
+export const countryCities = z.object({ country: countryCode });
 
 /** submit=1: the user pressed Enter (search on purpose), so the backup search may be used. */
 const submit = z.enum(['1', 'true', '0', 'false']).optional().transform((value) => value === '1' || value === 'true');

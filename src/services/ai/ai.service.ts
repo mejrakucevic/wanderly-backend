@@ -12,7 +12,7 @@ import { generateJson } from './provider.js';
  * normal plan endpoints, so every rule there still applies.
  */
 const CATEGORIES = ['stay', 'transport', 'activity', 'food', 'other'] as const;
-const MAX_SUGGESTIONS = 30;
+const MAX_SUGGESTIONS = 21;
 
 const suggestionSchema = {
   type: 'object',
@@ -149,7 +149,7 @@ export async function suggestPlan(db: Db, userId: string, tripId: string, input:
   const wishes = input.wishes ? `What the travellers want: ${input.wishes}` : 'No special wishes; suggest a balanced plan.';
   const result = await generateJson({
     system: `${RULES}\n\n${context}`,
-    turns: [{ role: 'user', text: `Suggest plan items for this ${days}-day trip (about 2 to 4 a day, at most ${MAX_SUGGESTIONS}), filling the gaps in the current plan. ${wishes}` }],
+    turns: [{ role: 'user', text: `Suggest plan items for this ${days}-day trip (2 or 3 a day, at most ${Math.min(MAX_SUGGESTIONS, days * 3)}), filling the gaps in the current plan. ${wishes}` }],
     schema: planSchema,
   }) as { summary?: unknown; items?: unknown };
   return {
